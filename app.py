@@ -1310,7 +1310,16 @@ def reminder_delete(reminder_id):
 @login_required
 def api_due_reminders():
     """Return pending reminders scheduled up to 15 minutes from now for in-app alerts."""
-    now = datetime.now()
+    raw_local_now = (request.args.get("local_now") or "").strip()
+    now = None
+    if raw_local_now:
+        try:
+            now = datetime.strptime(raw_local_now, "%Y-%m-%d %H:%M")
+        except ValueError:
+            now = None
+    if now is None:
+        now = datetime.now()
+
     window_end = now + timedelta(minutes=15)
     today_str = now.strftime("%Y-%m-%d")
 
@@ -1338,6 +1347,7 @@ def api_due_reminders():
             continue
         if sched_dt <= window_end:
             item = dict(row)
+            item["is_due_now"] = sched_dt <= now
             item["is_overdue"] = sched_dt < now - timedelta(minutes=1)
             due.append(item)
 

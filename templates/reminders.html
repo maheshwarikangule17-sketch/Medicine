@@ -8,11 +8,20 @@
     <h2>Medicine Reminders</h2>
     <p class="page-subtitle">Schedule personal reminders strictly according to instructions already given by your doctor or pharmacist.</p>
   </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <button type="button" id="enableBellAlertsBtn" class="btn btn-primary btn-sm">
+      Enable Notifications &amp; Test Bell
+    </button>
+    <button type="button" id="toggleBellMuteBtn" class="btn btn-outline btn-sm">
+      Bell: On
+    </button>
+  </div>
 </div>
 
 <div class="alert alert-info">
   <div>
-    <strong>Reminder Notice:</strong> This tool does not recommend doses or create treatment plans—enter only the schedule prescribed by your healthcare professional. In-app reminder alerts appear automatically while this application is open in your browser.
+    <strong>Reminder Notice:</strong> This tool does not recommend doses or create treatment plans—enter only the schedule prescribed by your healthcare professional. Visual alerts, bell chime sound, and browser notifications trigger automatically when reminder time arrives while this application is open.
+    <span id="alertPermStatus" style="display:inline-block;margin-left:6px;font-weight:600;"></span>
   </div>
 </div>
 
@@ -196,5 +205,60 @@ function openEditReminderModal(id, name, dateVal, timeVal, freq, inst) {
   document.getElementById("edit_rem_inst").value = inst || "";
   openModal("editReminderModal");
 }
+
+document.addEventListener("DOMContentLoaded", function () {
+  const enableBtn = document.getElementById("enableBellAlertsBtn");
+  const muteBtn = document.getElementById("toggleBellMuteBtn");
+  const statusEl = document.getElementById("alertPermStatus");
+
+  // Keep reminder date defaulted to the browser's local date (fixes UTC offset on cloud servers)
+  const dateInput = document.getElementById("reminder_date");
+  if (dateInput) {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    dateInput.value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  function refreshAlertUi() {
+    if (!window.MedReminderAlerts) return;
+    const muted = window.MedReminderAlerts.isMuted();
+    if (muteBtn) {
+      muteBtn.textContent = muted ? "Bell: Muted" : "Bell: On";
+    }
+    if (statusEl && "Notification" in window) {
+      if (Notification.permission === "granted") {
+        statusEl.textContent = "(Desktop notifications enabled)";
+        statusEl.style.color = "#0f766e";
+      } else if (Notification.permission === "denied") {
+        statusEl.textContent = "(Desktop notifications blocked in browser settings; bell & in-app popup still active)";
+        statusEl.style.color = "#b45309";
+      }
+    }
+  }
+
+  if (enableBtn) {
+    enableBtn.addEventListener("click", async function () {
+      if (!window.MedReminderAlerts) return;
+      window.MedReminderAlerts.testBell();
+      await window.MedReminderAlerts.requestNotifications();
+      refreshAlertUi();
+      window.MedReminderAlerts.checkNow();
+    });
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener("click", function () {
+      if (!window.MedReminderAlerts) return;
+      const nextMuted = !window.MedReminderAlerts.isMuted();
+      window.MedReminderAlerts.setMuted(nextMuted);
+      if (!nextMuted) {
+        window.MedReminderAlerts.testBell();
+      }
+      refreshAlertUi();
+    });
+  }
+
+  refreshAlertUi();
+});
 </script>
 {% endblock %}
