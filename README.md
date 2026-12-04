@@ -108,18 +108,24 @@ python app.py
 
 ---
 
-## Deploying to Vercel
+## Deploying to Vercel with Supabase
 
-This repository includes Vercel serverless configuration (`vercel.json`, `api/index.py`, `.vercelignore`, and `opencv-python-headless`):
+This repository includes Vercel serverless configuration (`vercel.json`, `api/index.py`, `.vercelignore`, `opencv-python-headless`) as well as **Supabase PostgreSQL** and **Supabase Storage** support:
 
-1. Go to [https://vercel.com/new](https://vercel.com/new) and import `maheshwarikangule17-sketch/Medicine`.
-2. In **Environment Variables**, set:
+1. Create a project on [https://supabase.com](https://supabase.com) and copy your **PostgreSQL Connection String** (URI mode; on Vercel serverless use the **Transaction/Session Pooler** URI if needed).
+2. *(Optional)* Create a private bucket named `medicine-scans` in **Supabase Storage** for persistent scan image uploads.
+3. Go to [https://vercel.com/new](https://vercel.com/new) and import `maheshwarikangule17-sketch/Medicine`.
+4. In Vercel **Environment Variables**, set:
    - `FLASK_SECRET_KEY`: A strong random secret string (keeps sessions valid across serverless instances).
    - `ADMIN_INITIAL_PASSWORD`: Your chosen initial password for `admin@smartmedicine.com`.
-3. Click **Deploy**.
+   - `DATABASE_URL`: Your Supabase PostgreSQL URI (`postgresql://...`). When omitted locally, the app automatically falls back to SQLite (`database/medicine.db`).
+   - `SUPABASE_URL` *(optional)*: Your Supabase Project URL (`https://<project-ref>.supabase.co`) for cloud scan image storage.
+   - `SUPABASE_SERVICE_ROLE_KEY` *(optional)*: Your Supabase service role key (server-side only; never commit to Git).
+   - `SUPABASE_BUCKET` *(optional)*: Storage bucket name (defaults to `medicine-scans`).
+5. Click **Deploy**. On the first request, `init_db()` automatically creates the PostgreSQL tables and seeds verified educational reference data.
 
-> **Serverless Limitations on Vercel:**
-> - Vercel runs on a read-only filesystem except `/tmp`. When `VERCEL` is set, the app stores SQLite and uploaded images inside `/tmp`, which is **ephemeral** and resets on serverless cold starts. For permanent cloud persistence, connect an external database (e.g., PostgreSQL) or host on a persistent server (e.g., Render/Railway/VPS).
+> **Serverless Notes:**
+> - When `DATABASE_URL` (or `SUPABASE_DB_URL`) is not set on Vercel, SQLite and uploaded images fall back to `/tmp`, which is ephemeral and resets on cold starts.
 > - Vercel's default Python runtime does not bundle the native `tesseract` binary; the scanner falls back gracefully to image preview and manual entry.
 
 ---

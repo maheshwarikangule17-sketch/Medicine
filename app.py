@@ -1,3 +1,4 @@
+import io
 import os
 import secrets
 import uuid
@@ -12,6 +13,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -37,6 +39,12 @@ from helpers import (
     is_valid_time_hm,
 )
 from ocr_utils import extract_medicine_details, find_tesseract_cmd
+from storage_utils import (
+    delete_scan_from_supabase,
+    download_scan_from_supabase,
+    is_supabase_storage_enabled,
+    upload_scan_to_supabase,
+)
 
 IS_VERCEL = bool(os.environ.get("VERCEL"))
 UPLOAD_FOLDER = "/tmp/smart_med_uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads")
@@ -422,6 +430,9 @@ def _save_validated_image(file_storage):
             os.remove(save_path)
         return None, "The uploaded file is not a valid image."
 
+    if is_supabase_storage_enabled():
+        upload_scan_to_supabase(save_path, unique_name)
+
     return unique_name, None
 
 
@@ -651,7 +662,20 @@ def uploaded_file(filename):
         if not safe_name.startswith(expected_prefix):
             abort(403)
 
-    return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+    local_path = os.path.join(app.config["UPLOAD_FOLDER"], safe_name)
+    if os.path.isfile(local_path):
+        return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
+
+    if is_supabase_storage_enabled():
+        data, content_type = download_scan_from_supabase(safe_name)
+        if data is not None:
+            return send_file(
+                io.BytesIO(data),
+                mimetype=content_type or "image/jpeg",
+                download_name=safe_name,
+            )
+
+    abort(404)
 
 
 # ---------------------------------------------------------------------------
@@ -1309,6 +1333,8 @@ def _cleanup_image_if_unused(conn, filename):
                 os.remove(path)
             except OSError:
                 pass
+        if is_supabase_storage_enabled():
+            delete_scan_from_supabase(safe_name)
 
 
 @app.route("/history")

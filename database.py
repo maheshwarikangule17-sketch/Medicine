@@ -1,6 +1,8 @@
 import os
+import re
 import secrets
 import sqlite3
+from datetime import date, datetime
 
 from werkzeug.security import generate_password_hash
 
@@ -12,8 +14,182 @@ ADMIN_EMAIL = "admin@smartmedicine.com"
 ADMIN_BOOTSTRAP_FILE = ".admin_bootstrap_password"
 
 
+def get_database_url():
+    """Return configured PostgreSQL/Supabase connection string, or empty string for SQLite."""
+    raw_url = (
+        os.environ.get("DATABASE_URL")
+        or os.environ.get("SUPABASE_DB_URL")
+        or ""
+    ).strip()
+    if not raw_url:
+        return ""
+    if raw_url.startswith("postgres://"):
+        raw_url = "postgresql://" + raw_url[len("postgres://") :]
+    if (
+        "sslmode=" not in raw_url
+        and "localhost" not in raw_url
+        and "127.0.0.1" not in raw_url
+    ):
+        sep = "&" if "?" in raw_url else "?"
+        raw_url = f"{raw_url}{sep}sslmode=require"
+    return raw_url
+
+
+def use_postgres():
+    """Return True when a Supabase/PostgreSQL DATABASE_URL is configured."""
+    return bool(get_database_url())
+
+
+def _sqlite_to_pg_sql(sql):
+    """Convert SQLite '?' placeholders outside single-quoted literals to PostgreSQL '%s'."""
+    out = []
+    in_string = False
+    i = 0
+    length = len(sql)
+    while i < length:
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_string and i + 1 < length and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_string = not in_string
+        elif ch == "?" and not in_string:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class CompatRow(dict):
+    """Dictionary row supporting both column-name and integer-index access like sqlite3.Row."""
+
+    def __init__(self, row_dict):
+        normalized = {}
+        for key, value in row_dict.items():
+            if isinstance(value, datetime):
+                normalized[key] = value.strftime("%Y-%m-%d %H:%M:%S")
+            elif isinstance(value, date):
+                normalized[key] = value.strftime("%Y-%m-%d")
+            else:
+                normalized[key] = value
+        super().__init__(normalized)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class PgCursorWrapper:
+    """Cursor wrapper translating SQLite-style queries and rows to psycopg2."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.lastrowid = None
+
+    def execute(self, sql, params=None):
+        pg_sql = _sqlite_to_pg_sql(sql)
+        is_insert = bool(re.match(r"^\s*INSERT\s+INTO\s+", pg_sql, re.IGNORECASE))
+        has_returning = "RETURNING" in pg_sql.upper()
+
+        if is_insert and not has_returning:
+            exec_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+            if params is not None:
+                self._cursor.execute(exec_sql, params)
+            else:
+                self._cursor.execute(exec_sql)
+            row = self._cursor.fetchone()
+            self.lastrowid = row["id"] if row else None
+        else:
+            if params is not None:
+                self._cursor.execute(pg_sql, params)
+            else:
+                self._cursor.execute(pg_sql)
+            self.lastrowid = None
+        return self
+
+    def executemany(self, sql, seq_of_params):
+        pg_sql = _sqlite_to_pg_sql(sql)
+        self._cursor.executemany(pg_sql, seq_of_params)
+        self.lastrowid = None
+        return self
+
+    def fetchone(self):
+        row = self._cursor.fetchone()
+        return CompatRow(row) if row is not None else None
+
+    def fetchall(self):
+        return [CompatRow(row) for row in self._cursor.fetchall()]
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+    @property
+    def description(self):
+        return self._cursor.description
+
+    def close(self):
+        self._cursor.close()
+
+
+class PgConnectionWrapper:
+    """Connection wrapper giving psycopg2 a sqlite3.Connection-compatible interface."""
+
+    def __init__(self, conn, cursor_factory):
+        self._conn = conn
+        self._cursor_factory = cursor_factory
+
+    def cursor(self):
+        return PgCursorWrapper(self._conn.cursor(cursor_factory=self._cursor_factory))
+
+    def execute(self, sql, params=None):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def executemany(self, sql, seq_of_params):
+        cur = self.cursor()
+        cur.executemany(sql, seq_of_params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type:
+            self.rollback()
+        else:
+            self.commit()
+        self.close()
+
+
 def get_db_connection():
-    """Return a SQLite connection with row factory and foreign keys enabled."""
+    """Return a PostgreSQL (Supabase) or SQLite connection with row dict/index support."""
+    db_url = get_database_url()
+    if db_url:
+        try:
+            import psycopg2
+            from psycopg2.extras import RealDictCursor
+        except ImportError as exc:
+            raise RuntimeError(
+                "DATABASE_URL is set, but psycopg2-binary is not installed."
+            ) from exc
+        conn = psycopg2.connect(db_url)
+        return PgConnectionWrapper(conn, RealDictCursor)
+
     os.makedirs(DB_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -25,12 +201,13 @@ def init_db():
     """Create all required tables and seed verified educational reference data."""
     conn = get_db_connection()
     cursor = conn.cursor()
+    id_col = "SERIAL PRIMARY KEY" if use_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     # 1. Users table (normal user accounts)
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             full_name TEXT NOT NULL,
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
@@ -43,9 +220,9 @@ def init_db():
 
     # 1b. Admins table (separate administrator credentials)
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS admins (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             full_name TEXT NOT NULL DEFAULT 'System Administrator',
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
@@ -57,9 +234,9 @@ def init_db():
 
     # 2. Medicines table (Verified educational reference dataset)
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS medicines (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             brand_name TEXT NOT NULL,
             generic_name TEXT NOT NULL,
             active_ingredients TEXT NOT NULL,
@@ -78,9 +255,9 @@ def init_db():
 
     # 3. Personal medicine scans & saved records table
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS medicine_scans (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             user_id INTEGER NOT NULL,
             medicine_name TEXT NOT NULL,
             generic_name TEXT DEFAULT '',
@@ -101,9 +278,9 @@ def init_db():
 
     # 4. Verified drug interaction dataset
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS medicine_interactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             medicine_a TEXT NOT NULL,
             medicine_b TEXT NOT NULL,
             severity TEXT NOT NULL,
@@ -115,9 +292,9 @@ def init_db():
 
     # 5. Personal medicine reminders table
     cursor.execute(
-        """
+        f"""
         CREATE TABLE IF NOT EXISTS medicine_reminders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             user_id INTEGER NOT NULL,
             medicine_name TEXT NOT NULL,
             reminder_date TEXT NOT NULL,
