@@ -71,9 +71,9 @@
 
     {% if ocr_result %}
       <div style="margin-top:18px;padding-top:16px;border-top:1px solid #e2e8f0;">
-        <h4 style="margin:0 0 8px;font-size:0.92rem;color:#0f2942;">OCR Extraction Notes</h4>
+        <h4 style="margin:0 0 8px;font-size:0.92rem;color:#0f2942;">OCR Review Summary</h4>
         {% if ocr_result.notes %}
-          <ul style="margin:0;padding-left:18px;font-size:0.84rem;color:#b45309;">
+          <ul style="margin:0;padding-left:18px;font-size:0.84rem;color:#475569;">
             {% for note in ocr_result.notes %}
               <li>{{ note }}</li>
             {% endfor %}
@@ -183,6 +183,40 @@ document.addEventListener("DOMContentLoaded", function () {
     reader.readAsDataURL(file);
   }
 
+  function preprocessForBrowserOcr(file) {
+    return new Promise(function (resolve) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        let targetW = img.naturalWidth || img.width;
+        let targetH = img.naturalHeight || img.height;
+        if (targetW < 1200 && targetW > 0) {
+          const scale = Math.min(2.5, 1200 / targetW);
+          targetW = Math.round(targetW * scale);
+          targetH = Math.round(targetH * scale);
+        }
+        if (targetW > 2200) {
+          const scale = 2200 / targetW;
+          targetW = Math.round(targetW * scale);
+          targetH = Math.round(targetH * scale);
+        }
+        const off = document.createElement("canvas");
+        off.width = targetW;
+        off.height = targetH;
+        const ctx = off.getContext("2d");
+        ctx.filter = "grayscale(1) contrast(1.4)";
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(off);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
+  }
+
   if (scanForm) {
     scanForm.addEventListener("submit", async function (e) {
       if (
@@ -202,22 +236,27 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       if (ocrProgressText) {
         ocrProgressText.style.display = "block";
-        ocrProgressText.textContent = "Initializing browser OCR engine...";
+        ocrProgressText.textContent = "Enhancing image for OCR...";
       }
       try {
-        const result = await Tesseract.recognize(fileInput.files[0], "eng", {
-          logger: function (m) {
-            if (ocrProgressText && m && m.status) {
-              const pct =
-                typeof m.progress === "number"
-                  ? " (" + Math.round(m.progress * 100) + "%)"
-                  : "";
-              ocrProgressText.textContent = "Browser OCR: " + m.status + pct;
-            }
-          },
-        });
-        if (clientOcrInput && result && result.data && result.data.text) {
-          clientOcrInput.value = result.data.text;
+        const logFn = function (m) {
+          if (ocrProgressText && m && m.status) {
+            const pct =
+              typeof m.progress === "number"
+                ? " (" + Math.round(m.progress * 100) + "%)"
+                : "";
+            ocrProgressText.textContent = "Browser OCR: " + m.status + pct;
+          }
+        };
+        const prepared = await preprocessForBrowserOcr(fileInput.files[0]);
+        let result = await Tesseract.recognize(prepared, "eng", { logger: logFn });
+        let text = (result && result.data && result.data.text ? result.data.text : "").trim();
+        if (text.length < 10 && prepared !== fileInput.files[0]) {
+          result = await Tesseract.recognize(fileInput.files[0], "eng", { logger: logFn });
+          text = (result && result.data && result.data.text ? result.data.text : "").trim();
+        }
+        if (clientOcrInput && text) {
+          clientOcrInput.value = text;
         }
       } catch (_err) {
         // Fall back gracefully to server upload + manual entry

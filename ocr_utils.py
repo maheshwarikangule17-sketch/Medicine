@@ -114,8 +114,8 @@ def parse_date_string(raw_date, is_expiry=False):
     cleaned = raw_date.strip().upper()
     cleaned = re.sub(r"\s+", " ", cleaned)
 
-    # 1. YYYY-MM-DD or YYYY/MM/DD
-    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", cleaned)
+    # 1. YYYY-MM-DD, YYYY/MM/DD, or YYYY MM DD
+    m = re.match(r"^(\d{4})[-/.\s]+(\d{1,2})[-/.\s]+(\d{1,2})$", cleaned)
     if m:
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
@@ -123,8 +123,8 @@ def parse_date_string(raw_date, is_expiry=False):
         except ValueError:
             return None, None
 
-    # 2. DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY
-    m = re.match(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$", cleaned)
+    # 2. DD/MM/YYYY, DD-MM-YYYY, DD MM YY, etc.
+    m = re.match(r"^(\d{1,2})[-/.\s]+(\d{1,2})[-/.\s]+(\d{2,4})$", cleaned)
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), _normalize_year(m.group(3))
         try:
@@ -132,8 +132,8 @@ def parse_date_string(raw_date, is_expiry=False):
         except ValueError:
             return None, None
 
-    # 3. MM/YYYY or MM-YYYY or MM/YY
-    m = re.match(r"^(\d{1,2})[-/.](\d{2,4})$", cleaned)
+    # 3. MM/YYYY, MM-YYYY, MM YY, etc.
+    m = re.match(r"^(\d{1,2})[-/.\s]+(\d{2,4})$", cleaned)
     if m:
         mo, y = int(m.group(1)), _normalize_year(m.group(2))
         if 1 <= mo <= 12 and 1990 <= y <= 2099:
@@ -230,17 +230,18 @@ def parse_ocr_fields(raw_text, known_medicines=None):
     else:
         notes.append("Batch/Lot number was not clearly detected.")
 
+    sep = r"(?:[ \t]*[-/.][ \t]*|[ \t]+)"
     date_expr = (
-        r"(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
-        r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
-        r"|\d{1,2}[-/.]\d{2,4}"
-        r"|\d{1,2}[-/.\s]+[A-Za-z]{3,9}[-/.\s]+\d{2,4}"
-        r"|[A-Za-z]{3,9}[-/.\s]+\d{2,4})"
+        rf"(\d{{4}}{sep}\d{{1,2}}{sep}\d{{1,2}}"
+        rf"|\d{{1,2}}{sep}\d{{1,2}}{sep}\d{{2,4}}"
+        rf"|\d{{1,2}}{sep}\d{{2,4}}"
+        r"|\d{1,2}[-/. \t]+[A-Za-z]{3,9}[-/. \t]+\d{2,4}"
+        r"|[A-Za-z]{3,9}[-/. \t]+\d{2,4})"
     )
 
     # Manufacturing date
     mfg_pattern = re.search(
-        rf"(?:MFG\.?\s*(?:DATE|DT\.?)?|MFD\.?|MANUFACTURING\s*DATE)\s*[:.\-]?\s*{date_expr}",
+        rf"(?:MFG[\s,.:;\-]*(?:DATE|DT\.?)?|MFD[\s,.:;\-]*|MANUFACTURING\s*DATE)\s*[:.\-]?\s*{date_expr}",
         raw_text,
         re.IGNORECASE,
     )
@@ -257,7 +258,7 @@ def parse_ocr_fields(raw_text, known_medicines=None):
 
     # Expiry date
     exp_pattern = re.search(
-        rf"(?:EXP\.?\s*(?:DATE|DT\.?)?|EXPIRY\s*(?:DATE)?|USE\s*BEFORE|BEST\s*BEFORE)\s*[:.\-]?\s*{date_expr}",
+        rf"(?:EXP[\s,.:;\-]*(?:DATE|DT\.?)?|EXPIRY\s*(?:DATE)?|USE\s*BEFORE|BEST\s*BEFORE)\s*[:.\-]?\s*{date_expr}",
         raw_text,
         re.IGNORECASE,
     )
