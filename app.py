@@ -39,7 +39,12 @@ from helpers import (
     is_valid_iso_date,
     is_valid_time_hm,
 )
-from ocr_utils import extract_medicine_details, find_tesseract_cmd
+from ocr_utils import (
+    extract_medicine_details,
+    find_tesseract_cmd,
+    parse_ocr_fields,
+    preprocess_image_opencv,
+)
 from storage_utils import (
     delete_scan_from_supabase,
     download_scan_from_supabase,
@@ -558,6 +563,7 @@ def scanner():
 
             uploaded_filename = saved_name
             full_path = os.path.join(app.config["UPLOAD_FOLDER"], saved_name)
+            client_ocr_text = (request.form.get("client_ocr_text") or "").strip()
 
             conn = get_db_connection()
             try:
@@ -570,7 +576,26 @@ def scanner():
             finally:
                 conn.close()
 
-            ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+            if tesseract_ready:
+                ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+            elif client_ocr_text:
+                try:
+                    preprocess_image_opencv(full_path)
+                except Exception:
+                    pass
+                fields, notes = parse_ocr_fields(
+                    client_ocr_text, known_medicines=meds
+                )
+                ocr_result = {
+                    "ocr_available": True,
+                    "raw_text": client_ocr_text,
+                    "fields": fields,
+                    "notes": notes,
+                    "error": None,
+                }
+            else:
+                ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+
             fields = ocr_result["fields"]
             notes_joined = " | ".join(ocr_result.get("notes") or [])
 
@@ -589,7 +614,7 @@ def scanner():
 
             if not ocr_result["ocr_available"]:
                 flash(
-                    "Tesseract OCR is not installed on this server. Image was saved for your reference; please enter visible package fields manually below.",
+                    "Browser OCR did not return text and Tesseract is not installed on this host. Image was saved; please enter visible package fields manually below.",
                     "warning",
                 )
             elif not ocr_result["raw_text"]:

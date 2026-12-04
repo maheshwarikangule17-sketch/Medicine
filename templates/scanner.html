@@ -2,6 +2,12 @@
 {% block title %}Medicine Scanner — {{ app_name }}{% endblock %}
 {% block page_heading %}Medicine Scanner (OpenCV + OCR){% endblock %}
 
+{% block head_extra %}
+{% if not tesseract_ready %}
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
@@ -11,10 +17,10 @@
 </div>
 
 {% if not tesseract_ready %}
-  <div class="alert alert-warning">
+  <div class="alert alert-info">
     <div>
-      <strong>Tesseract OCR Engine Not Detected on Server:</strong>
-      Automatic text extraction requires the Tesseract OCR binary installed on the host machine. OpenCV image preprocessing and manual saving remain fully functional—you can upload a packaging photo and fill in the printed details manually below.
+      <strong>Browser OCR Active (Cloud Mode):</strong>
+      Server-side Tesseract is not installed on this serverless host, so automatic text extraction runs directly in your browser using Tesseract.js along with server OpenCV validation. Upload or capture a photo and click <em>Process Image &amp; Extract Text (OCR)</em>.
     </div>
   </div>
 {% endif %}
@@ -34,6 +40,7 @@
     <form id="scanUploadForm" method="POST" action="{{ url_for('scanner') }}" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="scan">
+      <input type="hidden" id="clientOcrTextInput" name="client_ocr_text" value="">
 
       <div id="uploadDropZone" class="upload-zone">
         <p style="margin:0 0 10px;font-weight:600;color:#0f2942;">Choose an image file or use your device camera</p>
@@ -70,9 +77,10 @@
       </p>
 
       <div style="margin-top:16px;">
-        <button type="submit" class="btn btn-primary" style="width:100%;">
+        <button type="submit" id="scanSubmitBtn" class="btn btn-primary" style="width:100%;">
           Process Image &amp; Extract Text (OCR)
         </button>
+        <div id="ocrProgressText" style="display:none;margin-top:8px;font-size:0.82rem;color:#0f766e;text-align:center;"></div>
       </div>
     </form>
 
@@ -157,6 +165,11 @@
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+  const serverTesseractReady = {{ 'true' if tesseract_ready else 'false' }};
+  const scanForm = document.getElementById("scanUploadForm");
+  const clientOcrInput = document.getElementById("clientOcrTextInput");
+  const scanSubmitBtn = document.getElementById("scanSubmitBtn");
+  const ocrProgressText = document.getElementById("ocrProgressText");
   const fileInput = document.getElementById("medicineImageInput");
   const previewContainer = document.getElementById("imagePreviewContainer");
   const previewImg = document.getElementById("imagePreview");
@@ -170,9 +183,12 @@ document.addEventListener("DOMContentLoaded", function () {
   const stopCamBtn = document.getElementById("stopCameraBtn");
   const canvas = document.getElementById("cameraCanvas");
   let mediaStream = null;
+  let browserOcrDone = false;
 
   function showPreview(file) {
     if (!file) return;
+    browserOcrDone = false;
+    if (clientOcrInput) clientOcrInput.value = "";
     fileNameLabel.textContent = "Selected image: " + file.name;
     const reader = new FileReader();
     reader.onload = function (e) {
@@ -180,6 +196,49 @@ document.addEventListener("DOMContentLoaded", function () {
       previewContainer.style.display = "flex";
     };
     reader.readAsDataURL(file);
+  }
+
+  if (scanForm) {
+    scanForm.addEventListener("submit", async function (e) {
+      if (
+        serverTesseractReady ||
+        browserOcrDone ||
+        !fileInput.files ||
+        !fileInput.files[0] ||
+        typeof Tesseract === "undefined"
+      ) {
+        return;
+      }
+      e.preventDefault();
+      browserOcrDone = true;
+      if (scanSubmitBtn) {
+        scanSubmitBtn.disabled = true;
+        scanSubmitBtn.textContent = "Running Browser OCR & Uploading...";
+      }
+      if (ocrProgressText) {
+        ocrProgressText.style.display = "block";
+        ocrProgressText.textContent = "Initializing browser OCR engine...";
+      }
+      try {
+        const result = await Tesseract.recognize(fileInput.files[0], "eng", {
+          logger: function (m) {
+            if (ocrProgressText && m && m.status) {
+              const pct =
+                typeof m.progress === "number"
+                  ? " (" + Math.round(m.progress * 100) + "%)"
+                  : "";
+              ocrProgressText.textContent = "Browser OCR: " + m.status + pct;
+            }
+          },
+        });
+        if (clientOcrInput && result && result.data && result.data.text) {
+          clientOcrInput.value = result.data.text;
+        }
+      } catch (_err) {
+        // Fall back gracefully to server upload + manual entry
+      }
+      scanForm.submit();
+    });
   }
 
   fileInput.addEventListener("change", function () {
