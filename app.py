@@ -39,6 +39,7 @@ from helpers import (
     is_valid_iso_date,
     is_valid_time_hm,
 )
+from ai_medicine_utils import analyze_with_gemini, lookup_medicine_summary
 from ocr_utils import (
     extract_medicine_details,
     find_tesseract_cmd,
@@ -526,6 +527,7 @@ def _save_validated_image(file_storage):
 def scanner():
     tesseract_ready = bool(find_tesseract_cmd())
     ocr_result = None
+    medicine_summary = None
     uploaded_filename = ""
     form_values = {
         "medicine_name": "",
@@ -557,6 +559,7 @@ def scanner():
                     active_page="scanner",
                     tesseract_ready=tesseract_ready,
                     ocr_result=None,
+                    medicine_summary=None,
                     uploaded_filename="",
                     form_values=form_values,
                 )
@@ -573,53 +576,107 @@ def scanner():
                         "SELECT brand_name, generic_name FROM medicines"
                     ).fetchall()
                 ]
+
+                if tesseract_ready:
+                    ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+                elif client_ocr_text:
+                    try:
+                        preprocess_image_opencv(full_path)
+                    except Exception:
+                        pass
+                    fields, notes = parse_ocr_fields(
+                        client_ocr_text, known_medicines=meds
+                    )
+                    ocr_result = {
+                        "ocr_available": True,
+                        "raw_text": client_ocr_text,
+                        "fields": fields,
+                        "notes": notes,
+                        "error": None,
+                    }
+                else:
+                    ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+
+                fields = dict(ocr_result.get("fields") or {})
+                raw_ocr_text = (ocr_result.get("raw_text") or "").strip()
+                notes_list = list(ocr_result.get("notes") or [])
+
+                # Optional Gemini Vision analysis when GEMINI_API_KEY is configured
+                gemini_res = analyze_with_gemini(
+                    image_path=full_path,
+                    ocr_text=raw_ocr_text,
+                    medicine_name_hint=fields.get("medicine_name", ""),
+                )
+                if gemini_res:
+                    g_fields = gemini_res.get("fields") or {}
+                    for k in (
+                        "medicine_name",
+                        "generic_name",
+                        "manufacturer",
+                        "batch_number",
+                        "manufacturing_date",
+                        "expiry_date",
+                    ):
+                        if not fields.get(k) and g_fields.get(k):
+                            fields[k] = g_fields[k]
+                    if not raw_ocr_text and g_fields.get("visible_text"):
+                        raw_ocr_text = g_fields["visible_text"]
+                    ocr_result["ocr_available"] = True
+                    ocr_result["raw_text"] = raw_ocr_text
+                    if g_fields.get("medicine_name"):
+                        notes_list = [
+                            n
+                            for n in notes_list
+                            if "could not be verified automatically" not in n.lower()
+                        ]
+                        notes_list.insert(
+                            0,
+                            f"AI vision identified '{g_fields['medicine_name']}'—please confirm against the physical package.",
+                        )
+                    medicine_summary = gemini_res.get("summary")
+
+                if not medicine_summary:
+                    medicine_summary = lookup_medicine_summary(
+                        medicine_name=fields.get("medicine_name", ""),
+                        generic_name=fields.get("generic_name", ""),
+                        ocr_text=raw_ocr_text,
+                        conn=conn,
+                    )
             finally:
                 conn.close()
 
-            if tesseract_ready:
-                ocr_result = extract_medicine_details(full_path, known_medicines=meds)
-            elif client_ocr_text:
-                try:
-                    preprocess_image_opencv(full_path)
-                except Exception:
-                    pass
-                fields, notes = parse_ocr_fields(
-                    client_ocr_text, known_medicines=meds
-                )
-                ocr_result = {
-                    "ocr_available": True,
-                    "raw_text": client_ocr_text,
-                    "fields": fields,
-                    "notes": notes,
-                    "error": None,
-                }
-            else:
-                ocr_result = extract_medicine_details(full_path, known_medicines=meds)
+            if medicine_summary and not fields.get("generic_name"):
+                fields["generic_name"] = medicine_summary.get("active_ingredient", "")
 
-            fields = ocr_result["fields"]
-            notes_joined = " | ".join(ocr_result.get("notes") or [])
+            notes_joined = " | ".join(notes_list)
+            ocr_result["notes"] = notes_list
 
             form_values = {
                 "medicine_name": fields.get("medicine_name", ""),
-                "generic_name": "",
+                "generic_name": fields.get("generic_name", ""),
                 "manufacturer": fields.get("manufacturer", ""),
                 "batch_number": fields.get("batch_number", ""),
                 "manufacturing_date": fields.get("manufacturing_date", ""),
                 "expiry_date": fields.get("expiry_date", ""),
-                "raw_ocr_text": ocr_result.get("raw_text", ""),
+                "raw_ocr_text": raw_ocr_text,
                 "ocr_confidence_note": notes_joined,
                 "image_filename": saved_name,
                 "notes": "",
             }
 
-            if not ocr_result["ocr_available"]:
+            if medicine_summary:
                 flash(
-                    "Browser OCR did not return text and Tesseract is not installed on this host. Image was saved; please enter visible package fields manually below.",
-                    "warning",
+                    "Scan processed and concise medicine information loaded! Please verify all printed label details before saving.",
+                    "success",
                 )
-            elif not ocr_result["raw_text"]:
+            elif not ocr_result["ocr_available"]:
                 flash(
-                    "No readable text could be extracted from the image. Please enter the printed package details manually.",
+                    "Image saved. Enter the printed medicine name or details on the right and click 'Get Info' to load medicine summary.",
+                    "info",
+                )
+            elif not raw_ocr_text:
+                flash(
+                    "No readable text was extracted from this image angle. Enter the printed medicine name on the right and click 'Get Info'.",
                     "warning",
                 )
             else:
@@ -670,6 +727,7 @@ def scanner():
                     active_page="scanner",
                     tesseract_ready=tesseract_ready,
                     ocr_result=ocr_result,
+                    medicine_summary=medicine_summary,
                     uploaded_filename=uploaded_filename,
                     form_values=form_values,
                 )
@@ -684,6 +742,7 @@ def scanner():
                     active_page="scanner",
                     tesseract_ready=tesseract_ready,
                     ocr_result=ocr_result,
+                    medicine_summary=medicine_summary,
                     uploaded_filename=uploaded_filename,
                     form_values=form_values,
                 )
@@ -698,6 +757,7 @@ def scanner():
                     active_page="scanner",
                     tesseract_ready=tesseract_ready,
                     ocr_result=ocr_result,
+                    medicine_summary=medicine_summary,
                     uploaded_filename=uploaded_filename,
                     form_values=form_values,
                 )
@@ -741,9 +801,47 @@ def scanner():
         active_page="scanner",
         tesseract_ready=tesseract_ready,
         ocr_result=ocr_result,
+        medicine_summary=medicine_summary,
         uploaded_filename=uploaded_filename,
         form_values=form_values,
     )
+
+
+@app.route("/scanner/lookup-info", methods=["POST"])
+@login_required
+def scanner_lookup_info():
+    """Return concise verified/AI medicine summary for a scanned or typed medicine name."""
+    if not validate_csrf():
+        return jsonify({"found": False, "error": "Invalid CSRF token."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    medicine_name = (payload.get("medicine_name") or request.form.get("medicine_name") or "").strip()
+    generic_name = (payload.get("generic_name") or request.form.get("generic_name") or "").strip()
+
+    if not medicine_name and not generic_name:
+        return jsonify({"found": False, "error": "Enter a medicine name first."}), 400
+
+    conn = get_db_connection()
+    try:
+        summary = lookup_medicine_summary(
+            medicine_name=medicine_name,
+            generic_name=generic_name,
+            conn=conn,
+        )
+    finally:
+        conn.close()
+
+    if not summary:
+        gemini_res = analyze_with_gemini(
+            medicine_name_hint=f"{medicine_name} {generic_name}".strip()
+        )
+        if gemini_res:
+            summary = gemini_res.get("summary")
+
+    if not summary:
+        return jsonify({"found": False, "summary": None})
+
+    return jsonify({"found": True, "summary": summary})
 
 
 @app.route("/uploads/<path:filename>")

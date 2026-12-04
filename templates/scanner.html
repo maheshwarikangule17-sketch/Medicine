@@ -98,8 +98,13 @@
 
       <div class="form-group">
         <label for="medicine_name" class="form-label">Medicine Name (Verify Printed Name) *</label>
-        <input type="text" id="medicine_name" name="medicine_name" class="form-control" value="{{ form_values.medicine_name }}" placeholder="Enter exact medicine name printed on package" required>
-        <div class="form-hint">Never guess missing medicine names. Confirm directly from the label.</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="medicine_name" name="medicine_name" class="form-control" value="{{ form_values.medicine_name }}" placeholder="Enter exact medicine name printed on package" required>
+          <button type="button" id="lookupMedInfoBtn" class="btn btn-outline btn-sm" style="white-space:nowrap;">
+            Get Info
+          </button>
+        </div>
+        <div class="form-hint">Confirm the printed name or click <em>Get Info</em> to load concise uses &amp; safety summary.</div>
       </div>
 
       <div class="grid-2">
@@ -143,6 +148,46 @@
 
       <button type="submit" class="btn btn-teal" style="width:100%;">Save Medicine Record</button>
     </form>
+  </div>
+</div>
+
+<div id="medicineSummaryCard" class="card" style="margin-top:20px;border-left:4px solid #0d9488;{% if not medicine_summary %}display:none;{% endif %}">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+    <div>
+      <h3 id="summaryMedTitle" class="card-title" style="margin:0;">
+        {% if medicine_summary %}{{ medicine_summary.medicine_name }} — Quick Medicine Information{% else %}Quick Medicine Information{% endif %}
+      </h3>
+      <div id="summaryActiveIngredient" style="font-size:0.84rem;color:#0f766e;margin-top:4px;font-weight:600;">
+        {% if medicine_summary %}{{ medicine_summary.active_ingredient }}{% endif %}
+      </div>
+    </div>
+    <span id="summarySourceBadge" class="badge badge-info">
+      {% if medicine_summary %}{{ medicine_summary.powered_by }}{% endif %}
+    </span>
+  </div>
+
+  <div class="grid-3" style="margin-top:8px;">
+    <div style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;">
+      <div style="font-size:0.78rem;font-weight:700;color:#0f2942;text-transform:uppercase;margin-bottom:4px;">Common Uses</div>
+      <div id="summaryUses" style="font-size:0.86rem;color:#334155;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.common_uses }}{% endif %}
+      </div>
+    </div>
+    <div style="background:#fff7ed;padding:12px;border-radius:8px;border:1px solid #fed7aa;">
+      <div style="font-size:0.78rem;font-weight:700;color:#9a3412;text-transform:uppercase;margin-bottom:4px;">Key Safety Warnings</div>
+      <div id="summaryWarnings" style="font-size:0.86rem;color:#7c2d12;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.safety_warnings }}{% endif %}
+      </div>
+    </div>
+    <div style="background:#f0fdfa;padding:12px;border-radius:8px;border:1px solid #ccfbf1;">
+      <div style="font-size:0.78rem;font-weight:700;color:#115e59;text-transform:uppercase;margin-bottom:4px;">Storage &amp; Source</div>
+      <div id="summaryStorage" style="font-size:0.86rem;color:#134e4a;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.storage_guidance }}{% endif %}
+      </div>
+      <div id="summarySourceRef" style="font-size:0.75rem;color:#475569;margin-top:6px;">
+        {% if medicine_summary %}Source: {{ medicine_summary.source }}{% endif %}
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -337,6 +382,67 @@ document.addEventListener("DOMContentLoaded", function () {
         showPreview(capturedFile);
         stopCameraStream();
       }, "image/jpeg", 0.92);
+    });
+  }
+
+  const lookupBtn = document.getElementById("lookupMedInfoBtn");
+  const medNameInput = document.getElementById("medicine_name");
+  const genericInput = document.getElementById("generic_name");
+  const summaryCard = document.getElementById("medicineSummaryCard");
+  if (lookupBtn && medNameInput && summaryCard) {
+    lookupBtn.addEventListener("click", async function () {
+      const nameVal = (medNameInput.value || "").trim();
+      const genericVal = genericInput ? (genericInput.value || "").trim() : "";
+      if (!nameVal && !genericVal) {
+        medNameInput.focus();
+        return;
+      }
+      lookupBtn.disabled = true;
+      lookupBtn.textContent = "Loading...";
+      try {
+        const resp = await fetch("/scanner/lookup-info", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": "{{ csrf_token() }}",
+          },
+          body: JSON.stringify({
+            medicine_name: nameVal,
+            generic_name: genericVal,
+          }),
+        });
+        const data = await resp.json();
+        if (data && data.found && data.summary) {
+          const s = data.summary;
+          document.getElementById("summaryMedTitle").textContent =
+            (s.medicine_name || nameVal) + " — Quick Medicine Information";
+          document.getElementById("summaryActiveIngredient").textContent =
+            s.active_ingredient || "";
+          document.getElementById("summarySourceBadge").textContent =
+            s.powered_by || "Reference Info";
+          document.getElementById("summaryUses").textContent =
+            s.common_uses || "";
+          document.getElementById("summaryWarnings").textContent =
+            s.safety_warnings || "";
+          document.getElementById("summaryStorage").textContent =
+            s.storage_guidance || "";
+          document.getElementById("summarySourceRef").textContent = s.source
+            ? "Source: " + s.source
+            : "";
+          if (genericInput && !genericInput.value.trim() && s.active_ingredient) {
+            genericInput.value = s.active_ingredient;
+          }
+          summaryCard.style.display = "block";
+          summaryCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else {
+          alert("No verified/cloud summary found for '" + (nameVal || genericVal) + "'. Check spelling or enter generic name.");
+        }
+      } catch (_err) {
+        alert("Unable to fetch medicine info right now. Please try again.");
+      } finally {
+        lookupBtn.disabled = false;
+        lookupBtn.textContent = "Get Info";
+      }
     });
   }
 });

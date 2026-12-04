@@ -9,11 +9,19 @@
     <p class="page-subtitle">Schedule personal reminders strictly according to instructions already given by your doctor or pharmacist.</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <select id="ringtoneStyleSelect" class="form-control" aria-label="Select Alarm Ringtone" style="width:auto;min-width:170px;padding:6px 10px;font-size:0.86rem;">
+      <option value="alarm">Ringtone: Classic Alarm</option>
+      <option value="melody">Ringtone: Melodic Chime</option>
+      <option value="bell">Ringtone: Loud Bell</option>
+    </select>
     <button type="button" id="enableBellAlertsBtn" class="btn btn-primary btn-sm">
-      Enable Notifications &amp; Test Bell
+      Enable Alerts &amp; Test Ringtone
+    </button>
+    <button type="button" id="toggleVoiceAlertBtn" class="btn btn-outline btn-sm">
+      Voice Alert: On
     </button>
     <button type="button" id="toggleBellMuteBtn" class="btn btn-outline btn-sm">
-      Bell: On
+      Sound: On
     </button>
   </div>
 </div>
@@ -209,6 +217,8 @@ function openEditReminderModal(id, name, dateVal, timeVal, freq, inst) {
 document.addEventListener("DOMContentLoaded", function () {
   const enableBtn = document.getElementById("enableBellAlertsBtn");
   const muteBtn = document.getElementById("toggleBellMuteBtn");
+  const voiceBtn = document.getElementById("toggleVoiceAlertBtn");
+  const ringtoneSelect = document.getElementById("ringtoneStyleSelect");
   const statusEl = document.getElementById("alertPermStatus");
 
   // Keep reminder date defaulted to the browser's local date (fixes UTC offset on cloud servers)
@@ -222,18 +232,42 @@ document.addEventListener("DOMContentLoaded", function () {
   function refreshAlertUi() {
     if (!window.MedReminderAlerts) return;
     const muted = window.MedReminderAlerts.isMuted();
+    const voiceOn = window.MedReminderAlerts.isVoiceEnabled();
     if (muteBtn) {
-      muteBtn.textContent = muted ? "Bell: Muted" : "Bell: On";
+      muteBtn.textContent = muted ? "Sound: Muted" : "Sound: On";
+    }
+    if (voiceBtn) {
+      voiceBtn.textContent = voiceOn ? "Voice Alert: On" : "Voice Alert: Off";
+    }
+    if (ringtoneSelect) {
+      ringtoneSelect.value = window.MedReminderAlerts.getRingtone();
     }
     if (statusEl && "Notification" in window) {
       if (Notification.permission === "granted") {
         statusEl.textContent = "(Desktop notifications enabled)";
         statusEl.style.color = "#0f766e";
       } else if (Notification.permission === "denied") {
-        statusEl.textContent = "(Desktop notifications blocked in browser settings; bell & in-app popup still active)";
+        statusEl.textContent = "(Desktop notifications blocked in browser settings; loud alarm & in-app popup still active)";
         statusEl.style.color = "#b45309";
       }
     }
+  }
+
+  if (ringtoneSelect) {
+    ringtoneSelect.addEventListener("change", function () {
+      if (!window.MedReminderAlerts) return;
+      window.MedReminderAlerts.setRingtone(ringtoneSelect.value);
+      window.MedReminderAlerts.testBell(ringtoneSelect.value);
+      refreshAlertUi();
+    });
+  }
+
+  if (voiceBtn) {
+    voiceBtn.addEventListener("click", function () {
+      if (!window.MedReminderAlerts) return;
+      window.MedReminderAlerts.setVoiceEnabled(!window.MedReminderAlerts.isVoiceEnabled());
+      refreshAlertUi();
+    });
   }
 
   if (enableBtn) {

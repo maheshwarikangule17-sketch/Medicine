@@ -180,6 +180,7 @@ def parse_ocr_fields(raw_text, known_medicines=None):
     """
     fields = {
         "medicine_name": "",
+        "generic_name": "",
         "manufacturer": "",
         "batch_number": "",
         "manufacturing_date": "",
@@ -213,6 +214,33 @@ def parse_ocr_fields(raw_text, known_medicines=None):
                     break
             if matched:
                 break
+
+    if not fields["medicine_name"]:
+        from ai_medicine_utils import COMMON_BRAND_ALIASES, COMMON_MEDICINE_REFERENCE
+
+        for alias, generic_val in COMMON_BRAND_ALIASES.items():
+            if re.search(rf"\b{re.escape(alias)}\b", text_lower):
+                fields["medicine_name"] = alias.title()
+                fields["generic_name"] = generic_val.title()
+                break
+
+        if not fields["medicine_name"]:
+            for med_key in COMMON_MEDICINE_REFERENCE:
+                if re.search(rf"\b{re.escape(med_key)}\b", text_lower):
+                    fields["medicine_name"] = med_key.title()
+                    fields["generic_name"] = med_key.title()
+                    break
+
+        if not fields["medicine_name"]:
+            suffix_match = re.search(
+                r"\b([A-Za-z]{4,}(?:mycin|cillin|prazole|statin|sartan|olol|dipine|floxacin|cetam|fenac|conazole|tidine|zolam|zepam|gliptin|formin|iramine|tadine|phylline))\b",
+                raw_text,
+                re.IGNORECASE,
+            )
+            if suffix_match:
+                candidate = suffix_match.group(1).strip().title()
+                fields["medicine_name"] = candidate
+                fields["generic_name"] = candidate
 
     if not fields["medicine_name"]:
         notes.append(
