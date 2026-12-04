@@ -2,6 +2,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 from datetime import date, datetime
 
 from werkzeug.security import generate_password_hash
@@ -12,6 +13,10 @@ DB_DIR = "/tmp/smart_med_db" if IS_VERCEL else os.path.join(BASE_DIR, "database"
 DB_PATH = os.path.join(DB_DIR, "medicine.db")
 ADMIN_EMAIL = "admin@smartmedicine.com"
 ADMIN_BOOTSTRAP_FILE = ".admin_bootstrap_password"
+
+_PG_POOL_LOCK = threading.Lock()
+_PG_POOL = None
+_PG_POOL_URL = ""
 
 
 def get_database_url():
@@ -137,11 +142,13 @@ class PgCursorWrapper:
 
 
 class PgConnectionWrapper:
-    """Connection wrapper giving psycopg2 a sqlite3.Connection-compatible interface."""
+    """Connection wrapper giving psycopg2 a sqlite3.Connection-compatible interface with pooling."""
 
-    def __init__(self, conn, cursor_factory):
+    def __init__(self, conn, cursor_factory, pool=None):
         self._conn = conn
         self._cursor_factory = cursor_factory
+        self._pool = pool
+        self._released = False
 
     def cursor(self):
         return PgCursorWrapper(self._conn.cursor(cursor_factory=self._cursor_factory))
@@ -163,7 +170,18 @@ class PgConnectionWrapper:
         self._conn.rollback()
 
     def close(self):
-        self._conn.close()
+        if self._released:
+            return
+        self._released = True
+        if self._pool is not None:
+            try:
+                if not self._conn.closed:
+                    self._conn.rollback()
+            except Exception:
+                pass
+            self._pool.putconn(self._conn, close=bool(getattr(self._conn, "closed", 0)))
+        else:
+            self._conn.close()
 
     def __enter__(self):
         return self
@@ -176,19 +194,60 @@ class PgConnectionWrapper:
         self.close()
 
 
+def _get_pg_pool(db_url):
+    """Return a lazily initialized ThreadedConnectionPool for Supabase/PostgreSQL."""
+    global _PG_POOL, _PG_POOL_URL
+    with _PG_POOL_LOCK:
+        if _PG_POOL is not None and _PG_POOL_URL == db_url:
+            return _PG_POOL
+        if _PG_POOL is not None:
+            try:
+                _PG_POOL.closeall()
+            except Exception:
+                pass
+            _PG_POOL = None
+
+        try:
+            from psycopg2.pool import ThreadedConnectionPool
+        except ImportError as exc:
+            raise RuntimeError(
+                "DATABASE_URL is set, but psycopg2-binary is not installed."
+            ) from exc
+
+        default_max = 5 if IS_VERCEL else 10
+        try:
+            max_conns = max(2, int(os.environ.get("PG_POOL_MAX", str(default_max))))
+        except ValueError:
+            max_conns = default_max
+
+        _PG_POOL = ThreadedConnectionPool(
+            minconn=1,
+            maxconn=max_conns,
+            dsn=db_url,
+            connect_timeout=10,
+            application_name="smart_medicine_sys",
+        )
+        _PG_POOL_URL = db_url
+        return _PG_POOL
+
+
 def get_db_connection():
-    """Return a PostgreSQL (Supabase) or SQLite connection with row dict/index support."""
+    """Return a pooled PostgreSQL (Supabase) or SQLite connection with dict/index support."""
     db_url = get_database_url()
     if db_url:
         try:
-            import psycopg2
             from psycopg2.extras import RealDictCursor
         except ImportError as exc:
             raise RuntimeError(
                 "DATABASE_URL is set, but psycopg2-binary is not installed."
             ) from exc
-        conn = psycopg2.connect(db_url)
-        return PgConnectionWrapper(conn, RealDictCursor)
+
+        pool = _get_pg_pool(db_url)
+        conn = pool.getconn()
+        if getattr(conn, "closed", 0):
+            pool.putconn(conn, close=True)
+            conn = pool.getconn()
+        return PgConnectionWrapper(conn, RealDictCursor, pool=pool)
 
     os.makedirs(DB_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -197,11 +256,79 @@ def get_db_connection():
     return conn
 
 
+def _create_indexes(cursor, is_pg):
+    """Create B-tree, composite, partial, expression, and Postgres trigram indexes."""
+    statements = [
+        # Authentication & admin ordering
+        "CREATE INDEX IF NOT EXISTS idx_admins_lower_email ON admins (LOWER(email));",
+        "CREATE INDEX IF NOT EXISTS idx_users_created_at ON users (created_at DESC, id DESC);",
+        # Foreign-key & user-scoped scans (dashboard, history, expiry tracker, file cleanup)
+        "CREATE INDEX IF NOT EXISTS idx_medicine_scans_user_recent ON medicine_scans (user_id, scan_date DESC, id DESC);",
+        "CREATE INDEX IF NOT EXISTS idx_medicine_scans_user_expiry ON medicine_scans (user_id, expiry_date);",
+        "CREATE INDEX IF NOT EXISTS idx_medicine_scans_image_filename ON medicine_scans (image_filename) WHERE image_filename <> '';",
+        # Foreign-key & reminder polling (partial composite index for pending schedule queries)
+        "CREATE INDEX IF NOT EXISTS idx_medicine_reminders_user_pending ON medicine_reminders (user_id, reminder_date ASC, reminder_time ASC) WHERE status = 'Pending';",
+        "CREATE INDEX IF NOT EXISTS idx_medicine_reminders_user_status_sched ON medicine_reminders (user_id, status, reminder_date ASC, reminder_time ASC);",
+        # Verified reference table ordering
+        "CREATE INDEX IF NOT EXISTS idx_medicines_generic_name ON medicines (generic_name ASC);",
+    ]
+    for stmt in statements:
+        cursor.execute(stmt)
+
+    if not is_pg:
+        return
+
+    # Enable pg_trgm + GIN indexes for fast case-insensitive LIKE '%query%' searches in Postgres
+    pg_trgm_statements = [
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm;",
+        "CREATE INDEX IF NOT EXISTS idx_medicines_brand_trgm ON medicines USING GIN (LOWER(brand_name) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_medicines_generic_trgm ON medicines USING GIN (LOWER(generic_name) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_medicines_ingredients_trgm ON medicines USING GIN (LOWER(active_ingredients) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_medicine_scans_name_trgm ON medicine_scans USING GIN (LOWER(medicine_name) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_medicine_scans_generic_trgm ON medicine_scans USING GIN (LOWER(generic_name) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_interactions_med_a_trgm ON medicine_interactions USING GIN (LOWER(medicine_a) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_interactions_med_b_trgm ON medicine_interactions USING GIN (LOWER(medicine_b) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_users_name_trgm ON users USING GIN (LOWER(full_name) gin_trgm_ops);",
+        "CREATE INDEX IF NOT EXISTS idx_users_email_trgm ON users USING GIN (LOWER(email) gin_trgm_ops);",
+    ]
+    for idx, stmt in enumerate(pg_trgm_statements):
+        sp = f"sp_trgm_{idx}"
+        try:
+            cursor.execute(f"SAVEPOINT {sp};")
+            cursor.execute(stmt)
+            cursor.execute(f"RELEASE SAVEPOINT {sp};")
+        except Exception:
+            cursor.execute(f"ROLLBACK TO SAVEPOINT {sp};")
+
+    # Lock down public PostgREST access via RLS while keeping server-side owner access active
+    for tbl in (
+        "users",
+        "admins",
+        "medicines",
+        "medicine_scans",
+        "medicine_interactions",
+        "medicine_reminders",
+    ):
+        sp = f"sp_rls_{tbl}"
+        try:
+            cursor.execute(f"SAVEPOINT {sp};")
+            cursor.execute(f"ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY;")
+            cursor.execute(f"RELEASE SAVEPOINT {sp};")
+        except Exception:
+            cursor.execute(f"ROLLBACK TO SAVEPOINT {sp};")
+
+
 def init_db():
-    """Create all required tables and seed verified educational reference data."""
+    """Create all required tables, indexes, and seed verified educational reference data."""
     conn = get_db_connection()
     cursor = conn.cursor()
-    id_col = "SERIAL PRIMARY KEY" if use_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    is_pg = use_postgres()
+    id_col = (
+        "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
+        if is_pg
+        else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    )
+    fk_id_type = "BIGINT" if is_pg else "INTEGER"
 
     # 1. Users table (normal user accounts)
     cursor.execute(
@@ -258,7 +385,7 @@ def init_db():
         f"""
         CREATE TABLE IF NOT EXISTS medicine_scans (
             id {id_col},
-            user_id INTEGER NOT NULL,
+            user_id {fk_id_type} NOT NULL,
             medicine_name TEXT NOT NULL,
             generic_name TEXT DEFAULT '',
             manufacturer TEXT DEFAULT '',
@@ -295,7 +422,7 @@ def init_db():
         f"""
         CREATE TABLE IF NOT EXISTS medicine_reminders (
             id {id_col},
-            user_id INTEGER NOT NULL,
+            user_id {fk_id_type} NOT NULL,
             medicine_name TEXT NOT NULL,
             reminder_date TEXT NOT NULL,
             reminder_time TEXT NOT NULL,
@@ -308,6 +435,8 @@ def init_db():
         );
         """
     )
+
+    _create_indexes(cursor, is_pg)
 
     conn.commit()
     seed_verified_data(conn)

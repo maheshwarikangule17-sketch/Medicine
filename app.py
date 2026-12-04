@@ -321,7 +321,9 @@ def dashboard():
         scans = conn.execute(
             """
             SELECT id, medicine_name, generic_name, batch_number, expiry_date,
-                   image_filename, raw_ocr_text, scan_date
+                   scan_date,
+                   CASE WHEN TRIM(COALESCE(image_filename, '')) <> '' THEN 1 ELSE 0 END AS has_image,
+                   CASE WHEN TRIM(COALESCE(raw_ocr_text, '')) <> '' THEN 1 ELSE 0 END AS has_ocr
             FROM medicine_scans
             WHERE user_id = ?
             ORDER BY scan_date DESC, id DESC
@@ -329,17 +331,10 @@ def dashboard():
             (user_id,),
         ).fetchall()
 
-        active_reminders_count = conn.execute(
-            """
-            SELECT COUNT(*) FROM medicine_reminders
-            WHERE user_id = ? AND status = 'Pending'
-            """,
-            (user_id,),
-        ).fetchone()[0]
-
         upcoming_reminders = conn.execute(
             """
-            SELECT id, medicine_name, reminder_date, reminder_time, frequency, instructions
+            SELECT id, medicine_name, reminder_date, reminder_time, frequency, instructions,
+                   COUNT(*) OVER() AS pending_total
             FROM medicine_reminders
             WHERE user_id = ? AND status = 'Pending'
             ORDER BY reminder_date ASC, reminder_time ASC
@@ -350,12 +345,9 @@ def dashboard():
     finally:
         conn.close()
 
+    active_reminders_count = upcoming_reminders[0]["pending_total"] if upcoming_reminders else 0
     total_saved = len(scans)
-    total_scans = sum(
-        1
-        for row in scans
-        if (row["image_filename"] or "").strip() or (row["raw_ocr_text"] or "").strip()
-    )
+    total_scans = sum(1 for row in scans if row["has_image"] or row["has_ocr"])
 
     expired_count = 0
     expiring_soon_count = 0
@@ -691,31 +683,31 @@ def medicine_info():
 
     conn = get_db_connection()
     try:
-        all_medicines = conn.execute(
-            "SELECT id, brand_name, generic_name, strength, dosage_form FROM medicines ORDER BY generic_name ASC"
-        ).fetchall()
-
-        results = []
-        if query:
-            like_q = f"%{query}%"
-            results = conn.execute(
-                """
-                SELECT * FROM medicines
-                WHERE LOWER(brand_name) LIKE LOWER(?)
-                   OR LOWER(generic_name) LIKE LOWER(?)
-                   OR LOWER(active_ingredients) LIKE LOWER(?)
-                ORDER BY generic_name ASC
-                """,
-                (like_q, like_q, like_q),
-            ).fetchall()
-        elif selected_id:
-            results = conn.execute(
-                "SELECT * FROM medicines WHERE id = ?", (selected_id,)
-            ).fetchall()
-        else:
-            results = conn.execute(
+        if not query and not selected_id:
+            all_medicines = conn.execute(
                 "SELECT * FROM medicines ORDER BY generic_name ASC"
             ).fetchall()
+            results = all_medicines
+        else:
+            all_medicines = conn.execute(
+                "SELECT id, brand_name, generic_name, strength, dosage_form FROM medicines ORDER BY generic_name ASC"
+            ).fetchall()
+            if query:
+                like_q = f"%{query}%"
+                results = conn.execute(
+                    """
+                    SELECT * FROM medicines
+                    WHERE LOWER(brand_name) LIKE LOWER(?)
+                       OR LOWER(generic_name) LIKE LOWER(?)
+                       OR LOWER(active_ingredients) LIKE LOWER(?)
+                    ORDER BY generic_name ASC
+                    """,
+                    (like_q, like_q, like_q),
+                ).fetchall()
+            else:
+                results = conn.execute(
+                    "SELECT * FROM medicines WHERE id = ?", (selected_id,)
+                ).fetchall()
     finally:
         conn.close()
 
@@ -1524,21 +1516,24 @@ def profile():
     conn = get_db_connection()
     try:
         user = conn.execute(
-            "SELECT id, full_name, email, phone, emergency_contact, created_at FROM users WHERE id = ?",
+            """
+            SELECT u.id, u.full_name, u.email, u.phone, u.emergency_contact, u.created_at,
+                   (SELECT COUNT(*) FROM medicine_scans s WHERE s.user_id = u.id) AS scans_count,
+                   (SELECT COUNT(*) FROM medicine_reminders r WHERE r.user_id = u.id) AS reminders_count
+            FROM users u
+            WHERE u.id = ?
+            """,
             (user_id,),
         ).fetchone()
-        scans_count = conn.execute(
-            "SELECT COUNT(*) FROM medicine_scans WHERE user_id = ?", (user_id,)
-        ).fetchone()[0]
-        reminders_count = conn.execute(
-            "SELECT COUNT(*) FROM medicine_reminders WHERE user_id = ?", (user_id,)
-        ).fetchone()[0]
     finally:
         conn.close()
 
     if not user:
         session.clear()
         return redirect(url_for("login"))
+
+    scans_count = user["scans_count"]
+    reminders_count = user["reminders_count"]
 
     return render_template(
         "profile.html",
@@ -1698,18 +1693,19 @@ def admin_dashboard():
     today = date.today()
     conn = get_db_connection()
     try:
-        total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        total_medicines = conn.execute("SELECT COUNT(*) FROM medicines").fetchone()[0]
-        total_interactions = conn.execute(
-            "SELECT COUNT(*) FROM medicine_interactions"
-        ).fetchone()[0]
-        total_scans = conn.execute("SELECT COUNT(*) FROM medicine_scans").fetchone()[0]
-        active_reminders = conn.execute(
-            "SELECT COUNT(*) FROM medicine_reminders WHERE status = 'Pending'"
-        ).fetchone()[0]
+        counts_row = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM users) AS total_users,
+                (SELECT COUNT(*) FROM medicines) AS total_medicines,
+                (SELECT COUNT(*) FROM medicine_interactions) AS total_interactions,
+                (SELECT COUNT(*) FROM medicine_scans) AS total_scans,
+                (SELECT COUNT(*) FROM medicine_reminders WHERE status = 'Pending') AS active_reminders
+            """
+        ).fetchone()
 
-        all_scan_dates = conn.execute(
-            "SELECT expiry_date FROM medicine_scans"
+        grouped_expiry_rows = conn.execute(
+            "SELECT expiry_date, COUNT(*) AS cnt FROM medicine_scans GROUP BY expiry_date"
         ).fetchall()
 
         recent_users = conn.execute(
@@ -1733,22 +1729,29 @@ def admin_dashboard():
     finally:
         conn.close()
 
+    total_users = counts_row["total_users"]
+    total_medicines = counts_row["total_medicines"]
+    total_interactions = counts_row["total_interactions"]
+    total_scans = counts_row["total_scans"]
+    active_reminders = counts_row["active_reminders"]
+
     expired_count = 0
     expiring_soon_count = 0
     not_expired_count = 0
     no_date_count = 0
-    for row in all_scan_dates:
+    for row in grouped_expiry_rows:
         status = calculate_expiry_status(row["expiry_date"], reference_date=today)[
             "status"
         ]
+        bucket_count = row["cnt"]
         if status == "Expired":
-            expired_count += 1
+            expired_count += bucket_count
         elif status == "Expiring Soon":
-            expiring_soon_count += 1
+            expiring_soon_count += bucket_count
         elif status == "Not Expired":
-            not_expired_count += 1
+            not_expired_count += bucket_count
         else:
-            no_date_count += 1
+            no_date_count += bucket_count
 
     stats = {
         "total_users": total_users,
@@ -2109,9 +2112,19 @@ def admin_users():
             rows = conn.execute(
                 """
                 SELECT u.id, u.full_name, u.email, u.phone, u.created_at,
-                       (SELECT COUNT(*) FROM medicine_scans s WHERE s.user_id = u.id) AS scan_count,
-                       (SELECT COUNT(*) FROM medicine_reminders r WHERE r.user_id = u.id) AS reminder_count
+                       COALESCE(sc.scan_count, 0) AS scan_count,
+                       COALESCE(rc.reminder_count, 0) AS reminder_count
                 FROM users u
+                LEFT JOIN (
+                    SELECT user_id, COUNT(*) AS scan_count
+                    FROM medicine_scans
+                    GROUP BY user_id
+                ) sc ON sc.user_id = u.id
+                LEFT JOIN (
+                    SELECT user_id, COUNT(*) AS reminder_count
+                    FROM medicine_reminders
+                    GROUP BY user_id
+                ) rc ON rc.user_id = u.id
                 WHERE LOWER(u.full_name) LIKE LOWER(?)
                    OR LOWER(u.email) LIKE LOWER(?)
                 ORDER BY u.created_at DESC, u.id DESC
@@ -2122,9 +2135,19 @@ def admin_users():
             rows = conn.execute(
                 """
                 SELECT u.id, u.full_name, u.email, u.phone, u.created_at,
-                       (SELECT COUNT(*) FROM medicine_scans s WHERE s.user_id = u.id) AS scan_count,
-                       (SELECT COUNT(*) FROM medicine_reminders r WHERE r.user_id = u.id) AS reminder_count
+                       COALESCE(sc.scan_count, 0) AS scan_count,
+                       COALESCE(rc.reminder_count, 0) AS reminder_count
                 FROM users u
+                LEFT JOIN (
+                    SELECT user_id, COUNT(*) AS scan_count
+                    FROM medicine_scans
+                    GROUP BY user_id
+                ) sc ON sc.user_id = u.id
+                LEFT JOIN (
+                    SELECT user_id, COUNT(*) AS reminder_count
+                    FROM medicine_reminders
+                    GROUP BY user_id
+                ) rc ON rc.user_id = u.id
                 ORDER BY u.created_at DESC, u.id DESC
                 """
             ).fetchall()
