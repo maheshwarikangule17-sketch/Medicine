@@ -12,18 +12,9 @@
 <div class="page-header">
   <div>
     <h2>Scan Medicine Packaging</h2>
-    <p class="page-subtitle">Upload or capture a clear photo of medicine packaging to preprocess with OpenCV, extract visible text with Tesseract OCR, and review before saving.</p>
+    <p class="page-subtitle">Upload or capture a clear photo of medicine packaging to preprocess with OpenCV, extract visible text with OCR, and review before saving.</p>
   </div>
 </div>
-
-{% if not tesseract_ready %}
-  <div class="alert alert-info">
-    <div>
-      <strong>Browser OCR Active (Cloud Mode):</strong>
-      Server-side Tesseract is not installed on this serverless host, so automatic text extraction runs directly in your browser using Tesseract.js along with server OpenCV validation. Upload or capture a photo and click <em>Process Image &amp; Extract Text (OCR)</em>.
-    </div>
-  </div>
-{% endif %}
 
 <div class="alert alert-info">
   <div>
