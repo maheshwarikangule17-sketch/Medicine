@@ -4,6 +4,7 @@ import secrets
 import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
+from urllib.parse import parse_qsl, unquote, urlencode
 
 from flask import (
     Flask,
@@ -83,6 +84,69 @@ app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+class VercelRewritePathMiddleware:
+    """Restore original PATH_INFO when Vercel rewrites '/(.*)' to '/api/index'."""
+
+    _REWRITE_PATHS = (
+        "",
+        "/api",
+        "/api/",
+        "/api/index",
+        "/api/index/",
+        "/api/index.py",
+        "/index",
+        "/index.py",
+    )
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        raw_qs = environ.get("QUERY_STRING", "")
+        restored_path = None
+
+        if "__vpath=" in raw_qs:
+            filtered_params = []
+            for key, value in parse_qsl(raw_qs, keep_blank_values=True):
+                if key == "__vpath" and restored_path is None:
+                    restored_path = unquote(value)
+                else:
+                    filtered_params.append((key, value))
+            environ["QUERY_STRING"] = urlencode(filtered_params)
+
+        if environ.get("SCRIPT_NAME", "") in ("/api", "/api/index", "/api/index.py"):
+            environ["SCRIPT_NAME"] = ""
+
+        current_path = environ.get("PATH_INFO", "")
+        if restored_path is not None:
+            target = restored_path or "/"
+            if not target.startswith("/"):
+                target = "/" + target
+            environ["PATH_INFO"] = target
+        elif current_path in self._REWRITE_PATHS:
+            target = None
+            for header_key in (
+                "HTTP_X_VERCEL_ORIGINAL_PATH",
+                "HTTP_X_FORWARDED_URI",
+                "HTTP_X_MATCHED_PATH",
+                "REQUEST_URI",
+            ):
+                candidate = (environ.get(header_key) or "").split("?", 1)[0].strip()
+                if candidate and candidate not in self._REWRITE_PATHS:
+                    target = candidate
+                    break
+            if not target:
+                target = "/"
+            if not target.startswith("/"):
+                target = "/" + target
+            environ["PATH_INFO"] = target
+
+        return self.wsgi_app(environ, start_response)
+
+
+app.wsgi_app = VercelRewritePathMiddleware(app.wsgi_app)
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 init_db()
@@ -171,7 +235,14 @@ def file_too_large(_error):
 
 @app.errorhandler(404)
 def page_not_found(_error):
-    return render_template("error.html", code=404, message="Page not found."), 404
+    return (
+        render_template(
+            "error.html",
+            code=404,
+            message=f"Page not found ({request.path}).",
+        ),
+        404,
+    )
 
 
 @app.errorhandler(500)
