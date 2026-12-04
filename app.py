@@ -186,6 +186,15 @@ def internal_error(_error):
     )
 
 
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(
+        os.path.join(STATIC_FOLDER, "images"),
+        "logo.svg",
+        mimetype="image/svg+xml",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public Authentication Routes
 # ---------------------------------------------------------------------------
@@ -1200,6 +1209,7 @@ def reminder_delete(reminder_id):
     return redirect(url_for("reminders"))
 
 
+@app.route("/reminders/due")
 @app.route("/api/reminders/due")
 @login_required
 def api_due_reminders():

@@ -32,7 +32,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     async function checkDueReminders() {
       try {
-        const resp = await fetch("/api/reminders/due", {
+        const resp = await fetch("/reminders/due", {
           headers: { Accept: "application/json" },
         });
         if (!resp.ok) return;
