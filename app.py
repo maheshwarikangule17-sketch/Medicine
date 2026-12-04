@@ -38,7 +38,8 @@ from helpers import (
 )
 from ocr_utils import extract_medicine_details, find_tesseract_cmd
 
-UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+UPLOAD_FOLDER = "/tmp/smart_med_uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
 

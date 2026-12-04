@@ -5,7 +5,8 @@ import sqlite3
 from werkzeug.security import generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_DIR = os.path.join(BASE_DIR, "database")
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+DB_DIR = "/tmp/smart_med_db" if IS_VERCEL else os.path.join(BASE_DIR, "database")
 DB_PATH = os.path.join(DB_DIR, "medicine.db")
 ADMIN_EMAIL = "admin@smartmedicine.com"
 ADMIN_BOOTSTRAP_FILE = ".admin_bootstrap_password"

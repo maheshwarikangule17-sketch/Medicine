@@ -108,6 +108,22 @@ python app.py
 
 ---
 
+## Deploying to Vercel
+
+This repository includes Vercel serverless configuration (`vercel.json`, `api/index.py`, `.vercelignore`, and `opencv-python-headless`):
+
+1. Go to [https://vercel.com/new](https://vercel.com/new) and import `maheshwarikangule17-sketch/Medicine`.
+2. In **Environment Variables**, set:
+   - `FLASK_SECRET_KEY`: A strong random secret string (keeps sessions valid across serverless instances).
+   - `ADMIN_INITIAL_PASSWORD`: Your chosen initial password for `admin@smartmedicine.com`.
+3. Click **Deploy**.
+
+> **Serverless Limitations on Vercel:**
+> - Vercel runs on a read-only filesystem except `/tmp`. When `VERCEL` is set, the app stores SQLite and uploaded images inside `/tmp`, which is **ephemeral** and resets on serverless cold starts. For permanent cloud persistence, connect an external database (e.g., PostgreSQL) or host on a persistent server (e.g., Render/Railway/VPS).
+> - Vercel's default Python runtime does not bundle the native `tesseract` binary; the scanner falls back gracefully to image preview and manual entry.
+
+---
+
 ## Educational Disclaimer
 
 > This application provides general medicine information for educational purposes only. It is not a substitute for professional medical advice, diagnosis or treatment. Always consult a qualified doctor or pharmacist before making decisions about medicines. Never change or stop prescribed medicines based only on this application.

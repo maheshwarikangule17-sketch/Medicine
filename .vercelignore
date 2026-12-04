@@ -1,0 +1,9 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+database
+uploads
+.env
+PROJECT_REPORT*
+README.md
