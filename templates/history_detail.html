@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{{ record.medicine_name }} — History Detail{% endblock %}
+{% block page_heading %}Medicine Record Details{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{{ record.medicine_name }}</h2>
+    <p class="page-subtitle">Saved on {{ record.scan_date[:16] if record.scan_date else 'N/A' }} · <span class="badge {{ record.expiry_info.badge_class }}">{{ record.expiry_info.status }}</span></p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a href="{{ url_for('history') }}" class="btn btn-outline">Back to History</a>
+    <a href="{{ url_for('voice_assistant', scan_id=record.id) }}" class="btn btn-teal">Read Status Aloud</a>
+  </div>
+</div>
+
+<div class="alert alert-{{ 'danger' if record.expiry_info.status == 'Expired' else ('warning' if record.expiry_info.status == 'Expiring Soon' else ('success' if record.expiry_info.status == 'Not Expired' else 'info')) }}">
+  <div>
+    <strong>Expiry Check Summary:</strong> {{ record.expiry_info.message }}
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Edit Saved Details</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('history_edit', scan_id=record.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="medicine_name" class="form-label">Medicine Name *</label>
+        <input type="text" id="medicine_name" name="medicine_name" class="form-control" value="{{ record.medicine_name }}" required>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="generic_name" class="form-label">Generic / Active Ingredient</label>
+          <input type="text" id="generic_name" name="generic_name" class="form-control" value="{{ record.generic_name }}">
+        </div>
+        <div class="form-group">
+          <label for="batch_number" class="form-label">Batch Number</label>
+          <input type="text" id="batch_number" name="batch_number" class="form-control" value="{{ record.batch_number }}">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="manufacturer" class="form-label">Manufacturer</label>
+        <input type="text" id="manufacturer" name="manufacturer" class="form-control" value="{{ record.manufacturer }}">
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="manufacturing_date" class="form-label">Manufacturing Date</label>
+          <input type="date" id="manufacturing_date" name="manufacturing_date" class="form-control" value="{{ record.manufacturing_date }}">
+        </div>
+        <div class="form-group">
+          <label for="expiry_date" class="form-label">Expiry Date</label>
+          <input type="date" id="expiry_date" name="expiry_date" class="form-control" value="{{ record.expiry_date }}">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="notes" class="form-label">Personal Notes</label>
+        <textarea id="notes" name="notes" class="form-control" rows="3">{{ record.notes }}</textarea>
+      </div>
+
+      <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-teal">Save Changes</button>
+      </div>
+    </form>
+
+    <form method="POST" action="{{ url_for('history_delete', scan_id=record.id) }}" style="margin-top:12px;" onsubmit="return confirm('Permanently delete this medicine record?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger btn-sm">Delete This Record</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Scan Snapshot &amp; OCR Log</h3>
+    </div>
+
+    {% if record.image_filename %}
+      <div class="preview-box" style="margin-top:0;margin-bottom:16px;">
+        <img src="{{ url_for('uploaded_file', filename=record.image_filename) }}" alt="Saved packaging scan">
+      </div>
+    {% else %}
+      <p style="color:#64748b;font-size:0.9rem;margin-top:0;">No packaging image was attached to this entry.</p>
+    {% endif %}
+
+    {% if record.ocr_confidence_note %}
+      <div class="alert alert-warning" style="margin-bottom:14px;">
+        <div style="font-size:0.84rem;"><strong>OCR Verification Notes:</strong> {{ record.ocr_confidence_note }}</div>
+      </div>
+    {% endif %}
+
+    <div>
+      <label class="form-label">Captured OCR Text</label>
+      <pre style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-size:0.82rem;white-space:pre-wrap;color:#334155;margin:0;">{{ record.raw_ocr_text or 'No OCR text recorded.' }}</pre>
+    </div>
+  </div>
+</div>
+{% endblock %}

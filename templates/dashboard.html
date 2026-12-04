@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — {{ app_name }}{% endblock %}
+{% block page_heading %}User Dashboard{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Welcome, {{ current_user_name }}</h2>
+    <p class="page-subtitle">Here is your live medicine safety overview from your personal records.</p>
+  </div>
+  <a href="{{ url_for('scanner') }}" class="btn btn-primary">Scan New Packaging</a>
+</div>
+
+<section class="stats-grid" aria-label="Account Statistics">
+  <div class="stat-card">
+    <span class="stat-label">Total Medicines Saved</span>
+    <span class="stat-value">{{ stats.total_saved }}</span>
+  </div>
+  <div class="stat-card teal">
+    <span class="stat-label">Total Medicine Scans</span>
+    <span class="stat-value">{{ stats.total_scans }}</span>
+  </div>
+  <div class="stat-card danger">
+    <span class="stat-label">Expired Medicines</span>
+    <span class="stat-value">{{ stats.expired_count }}</span>
+  </div>
+  <div class="stat-card warning">
+    <span class="stat-label">Expiring Soon (30d)</span>
+    <span class="stat-value">{{ stats.expiring_soon_count }}</span>
+  </div>
+  <div class="stat-card info">
+    <span class="stat-label">Active Reminders</span>
+    <span class="stat-value">{{ stats.active_reminders }}</span>
+  </div>
+</section>
+
+<div class="card-header" style="margin-bottom:12px;">
+  <h3 class="card-title">Quick Access Tools</h3>
+</div>
+
+<section class="quick-grid" aria-label="Quick Access Cards">
+  <a href="{{ url_for('scanner') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+    </div>
+    <h3>1. Scan Medicine</h3>
+    <p>Upload or capture packaging images to extract label text and save details.</p>
+  </a>
+
+  <a href="{{ url_for('medicine_info') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 0 1-7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
+    </div>
+    <h3>2. Medicine Information</h3>
+    <p>Search verified ingredients, general uses, warnings, and storage guidance.</p>
+  </a>
+
+  <a href="{{ url_for('expiry_checker') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+    </div>
+    <h3>3. Expiry Checker</h3>
+    <p>Track expired medicines and items expiring within the next 30 days.</p>
+  </a>
+
+  <a href="{{ url_for('interaction_checker') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    </div>
+    <h3>4. Drug Interaction Checker</h3>
+    <p>Check two medicine names against the verified drug interaction dataset.</p>
+  </a>
+
+  <a href="{{ url_for('reminders') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+    </div>
+    <h3>5. Medicine Reminder</h3>
+    <p>Manage reminders based on instructions from your healthcare professional.</p>
+  </a>
+
+  <a href="{{ url_for('voice_assistant') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+    </div>
+    <h3>6. Voice Assistant</h3>
+    <p>Listen to medicine information, warnings, and expiry alerts read aloud.</p>
+  </a>
+
+  <a href="{{ url_for('history') }}" class="quick-card">
+    <div class="quick-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+    </div>
+    <h3>7. My Medicine History</h3>
+    <p>Search, inspect, edit, or delete your personal scanned medicine records.</p>
+  </a>
+</section>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Recent Saved Medicines</h3>
+      <a href="{{ url_for('history') }}" class="btn btn-outline btn-sm">View All</a>
+    </div>
+    {% if recent_items %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Medicine</th>
+              <th>Expiry Date</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in recent_items %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('history_detail', scan_id=item.id) }}" style="font-weight:600;">{{ item.medicine_name }}</a>
+                  {% if item.batch_number %}
+                    <div style="font-size:0.78rem;color:#64748b;">Batch: {{ item.batch_number }}</div>
+                  {% endif %}
+                </td>
+                <td>{{ item.expiry_date or 'Not recorded' }}</td>
+                <td>
+                  <span class="badge {{ item.expiry_info.badge_class }}">{{ item.expiry_info.status }}</span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:#64748b;margin:0;">No medicines saved yet. Use the <a href="{{ url_for('scanner') }}">Medicine Scanner</a> or <a href="{{ url_for('expiry_checker') }}">Expiry Checker</a> to add your first record.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Expiry Overview &amp; Upcoming Reminders</h3>
+      <a href="{{ url_for('reminders') }}" class="btn btn-outline btn-sm">Manage Reminders</a>
+    </div>
+
+    {% if stats.total_saved > 0 %}
+      <div style="max-height:210px;display:flex;justify-content:center;margin-bottom:18px;">
+        <canvas id="expiryChart" aria-label="Expiry status breakdown chart"></canvas>
+      </div>
+    {% endif %}
+
+    <h4 style="margin:0 0 10px;font-size:0.92rem;color:#0f2942;">Pending Reminders</h4>
+    {% if upcoming_reminders %}
+      <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;">
+        {% for rem in upcoming_reminders %}
+          <li style="padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="color:#0f2942;">{{ rem.medicine_name }}</strong>
+              <span class="badge badge-muted">{{ rem.reminder_date }} · {{ rem.reminder_time }}</span>
+            </div>
+            <div style="font-size:0.82rem;color:#475569;margin-top:4px;">{{ rem.instructions }}</div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p style="color:#64748b;margin:0;">No pending reminders. You can add reminders based on your doctor's instructions on the <a href="{{ url_for('reminders') }}">Medicine Reminder</a> page.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if stats.total_saved > 0 %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const ctx = document.getElementById("expiryChart");
+  if (!ctx || typeof Chart === "undefined") return;
+  new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: ["Not Expired", "Expiring Soon", "Expired", "Date Not Available"],
+      datasets: [{
+        data: [
+          {{ stats.not_expired_count }},
+          {{ stats.expiring_soon_count }},
+          {{ stats.expired_count }},
+          {{ stats.no_date_count }}
+        ],
+        backgroundColor: ["#0d9488", "#d97706", "#dc2626", "#94a3b8"],
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: "bottom",
+          labels: { boxWidth: 12, font: { size: 11 } }
+        }
+      }
+    }
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

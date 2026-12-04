@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Profile &amp; Settings — {{ app_name }}{% endblock %}
+{% block page_heading %}Profile &amp; Account Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Profile &amp; Account Settings</h2>
+    <p class="page-subtitle">Manage your personal details, emergency contact reference, and account password.</p>
+  </div>
+</div>
+
+<div class="grid-3" style="margin-bottom:20px;">
+  <div class="stat-card">
+    <span class="stat-label">Account Type</span>
+    <span class="stat-value" style="font-size:1.25rem;">Personal User</span>
+  </div>
+  <div class="stat-card teal">
+    <span class="stat-label">Saved Medicine Records</span>
+    <span class="stat-value">{{ scans_count }}</span>
+  </div>
+  <div class="stat-card info">
+    <span class="stat-label">Saved Reminders</span>
+    <span class="stat-value">{{ reminders_count }}</span>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Personal Information</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('profile_update') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="email" class="form-label">Email Address (Login ID)</label>
+        <input type="email" id="email" class="form-control" value="{{ user.email }}" disabled>
+        <div class="form-hint">Member since {{ user.created_at[:10] if user.created_at else '—' }}</div>
+      </div>
+
+      <div class="form-group">
+        <label for="full_name" class="form-label">Full Name *</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ user.full_name }}" required minlength="2">
+      </div>
+
+      <div class="form-group">
+        <label for="phone" class="form-label">Phone Number</label>
+        <input type="tel" id="phone" name="phone" class="form-control" value="{{ user.phone or '' }}" placeholder="Optional phone number">
+      </div>
+
+      <div class="form-group">
+        <label for="emergency_contact" class="form-label">Emergency / Doctor Contact Note</label>
+        <input type="text" id="emergency_contact" name="emergency_contact" class="form-control" value="{{ user.emergency_contact or '' }}" placeholder="e.g., Family Clinic / Pharmacy phone">
+      </div>
+
+      <button type="submit" class="btn btn-teal">Update Profile</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Change Password</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('profile_password') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="current_password" class="form-label">Current Password *</label>
+        <input type="password" id="current_password" name="current_password" class="form-control" required>
+      </div>
+
+      <div class="form-group">
+        <label for="new_password" class="form-label">New Password *</label>
+        <input type="password" id="new_password" name="new_password" class="form-control" minlength="6" placeholder="Minimum 6 characters" required>
+      </div>
+
+      <div class="form-group">
+        <label for="confirm_password" class="form-label">Confirm New Password *</label>
+        <input type="password" id="confirm_password" name="confirm_password" class="form-control" minlength="6" required>
+      </div>
+
+      <button type="submit" class="btn btn-primary">Update Password</button>
+    </form>
+
+    <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:0.84rem;color:#475569;">
+      <strong style="color:#0f2942;">Data Privacy:</strong> Your saved scans, expiry dates, and medicine reminders are isolated to your authenticated user account and cannot be viewed by other users.
+    </div>
+  </div>
+</div>
+{% endblock %}

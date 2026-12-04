@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% block title %}Medicine Scanner — {{ app_name }}{% endblock %}
+{% block page_heading %}Medicine Scanner (OpenCV + OCR){% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Scan Medicine Packaging</h2>
+    <p class="page-subtitle">Upload or capture a clear photo of medicine packaging to preprocess with OpenCV, extract visible text with Tesseract OCR, and review before saving.</p>
+  </div>
+</div>
+
+{% if not tesseract_ready %}
+  <div class="alert alert-warning">
+    <div>
+      <strong>Tesseract OCR Engine Not Detected on Server:</strong>
+      Automatic text extraction requires the Tesseract OCR binary installed on the host machine. OpenCV image preprocessing and manual saving remain fully functional—you can upload a packaging photo and fill in the printed details manually below.
+    </div>
+  </div>
+{% endif %}
+
+<div class="alert alert-info">
+  <div>
+    <strong>Important Safety Notice:</strong> OCR accuracy depends on lighting, print clarity, and packaging curvature. Never assume a medicine is safe based solely on a packaging image, and never guess unreadable dates or names. Always inspect the physical package directly.
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">1. Upload or Capture Packaging Image</h3>
+    </div>
+
+    <form id="scanUploadForm" method="POST" action="{{ url_for('scanner') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="scan">
+
+      <div id="uploadDropZone" class="upload-zone">
+        <p style="margin:0 0 10px;font-weight:600;color:#0f2942;">Choose an image file or use your device camera</p>
+        <p style="margin:0 0 14px;font-size:0.82rem;color:#64748b;">Supported formats: PNG, JPG, JPEG, WEBP (Max 5 MB)</p>
+
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <label for="medicineImageInput" class="btn btn-outline btn-sm" style="cursor:pointer;">
+            Select Image File
+          </label>
+          <button type="button" id="openCameraBtn" class="btn btn-teal btn-sm">
+            Use Device Camera
+          </button>
+        </div>
+        <input type="file" id="medicineImageInput" name="medicine_image" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" style="display:none;">
+      </div>
+
+      <div id="cameraPanel" style="display:none;margin-top:14px;">
+        <div class="preview-box">
+          <video id="cameraVideo" autoplay playsinline muted></video>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+          <button type="button" id="capturePhotoBtn" class="btn btn-teal btn-sm">Capture Photo</button>
+          <button type="button" id="stopCameraBtn" class="btn btn-outline btn-sm">Close Camera</button>
+        </div>
+        <canvas id="cameraCanvas" style="display:none;"></canvas>
+      </div>
+
+      <div id="imagePreviewContainer" class="preview-box" style="{% if not uploaded_filename %}display:none;{% endif %}">
+        <img id="imagePreview" src="{% if uploaded_filename %}{{ url_for('uploaded_file', filename=uploaded_filename) }}{% endif %}" alt="Medicine packaging preview">
+      </div>
+
+      <p id="selectedFileName" style="font-size:0.82rem;color:#475569;margin:10px 0 0;">
+        {% if uploaded_filename %}Uploaded file: {{ uploaded_filename }}{% else %}No image selected yet.{% endif %}
+      </p>
+
+      <div style="margin-top:16px;">
+        <button type="submit" class="btn btn-primary" style="width:100%;">
+          Process Image &amp; Extract Text (OCR)
+        </button>
+      </div>
+    </form>
+
+    {% if ocr_result %}
+      <div style="margin-top:18px;padding-top:16px;border-top:1px solid #e2e8f0;">
+        <h4 style="margin:0 0 8px;font-size:0.92rem;color:#0f2942;">OCR Extraction Notes</h4>
+        {% if ocr_result.notes %}
+          <ul style="margin:0;padding-left:18px;font-size:0.84rem;color:#b45309;">
+            {% for note in ocr_result.notes %}
+              <li>{{ note }}</li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p style="margin:0;font-size:0.84rem;color:#0f766e;">Text fields extracted. Please confirm every field against the package.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">2. Review, Correct &amp; Save Medicine</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('scanner') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="image_filename" value="{{ form_values.image_filename }}">
+      <input type="hidden" name="ocr_confidence_note" value="{{ form_values.ocr_confidence_note }}">
+
+      <div class="form-group">
+        <label for="medicine_name" class="form-label">Medicine Name (Verify Printed Name) *</label>
+        <input type="text" id="medicine_name" name="medicine_name" class="form-control" value="{{ form_values.medicine_name }}" placeholder="Enter exact medicine name printed on package" required>
+        <div class="form-hint">Never guess missing medicine names. Confirm directly from the label.</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="generic_name" class="form-label">Generic / Active Ingredient</label>
+          <input type="text" id="generic_name" name="generic_name" class="form-control" value="{{ form_values.generic_name }}" placeholder="Optional, if visible">
+        </div>
+        <div class="form-group">
+          <label for="batch_number" class="form-label">Batch / Lot Number</label>
+          <input type="text" id="batch_number" name="batch_number" class="form-control" value="{{ form_values.batch_number }}" placeholder="e.g., B2409A">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="manufacturer" class="form-label">Manufacturer</label>
+        <input type="text" id="manufacturer" name="manufacturer" class="form-control" value="{{ form_values.manufacturer }}" placeholder="Optional, if clearly printed">
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="manufacturing_date" class="form-label">Manufacturing Date</label>
+          <input type="date" id="manufacturing_date" name="manufacturing_date" class="form-control" value="{{ form_values.manufacturing_date }}">
+          <div class="form-hint">Leave blank if not clearly readable.</div>
+        </div>
+        <div class="form-group">
+          <label for="expiry_date" class="form-label">Expiry Date</label>
+          <input type="date" id="expiry_date" name="expiry_date" class="form-control" value="{{ form_values.expiry_date }}">
+          <div class="form-hint">Leave blank if unreadable; never guess.</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="raw_ocr_text" class="form-label">Raw Extracted OCR Text (Editable)</label>
+        <textarea id="raw_ocr_text" name="raw_ocr_text" class="form-control" rows="4" placeholder="Extracted text will appear here after scanning...">{{ form_values.raw_ocr_text }}</textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="notes" class="form-label">Personal Notes</label>
+        <input type="text" id="notes" name="notes" class="form-control" value="{{ form_values.notes }}" placeholder="Optional storage or pharmacy notes">
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Save Medicine Record</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const fileInput = document.getElementById("medicineImageInput");
+  const previewContainer = document.getElementById("imagePreviewContainer");
+  const previewImg = document.getElementById("imagePreview");
+  const fileNameLabel = document.getElementById("selectedFileName");
+  const dropZone = document.getElementById("uploadDropZone");
+
+  const openCamBtn = document.getElementById("openCameraBtn");
+  const cameraPanel = document.getElementById("cameraPanel");
+  const video = document.getElementById("cameraVideo");
+  const captureBtn = document.getElementById("capturePhotoBtn");
+  const stopCamBtn = document.getElementById("stopCameraBtn");
+  const canvas = document.getElementById("cameraCanvas");
+  let mediaStream = null;
+
+  function showPreview(file) {
+    if (!file) return;
+    fileNameLabel.textContent = "Selected image: " + file.name;
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      previewImg.src = e.target.result;
+      previewContainer.style.display = "flex";
+    };
+    reader.readAsDataURL(file);
+  }
+
+  fileInput.addEventListener("change", function () {
+    if (fileInput.files && fileInput.files[0]) {
+      showPreview(fileInput.files[0]);
+    }
+  });
+
+  if (dropZone) {
+    ["dragenter", "dragover"].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.add("dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.remove("dragover");
+      });
+    });
+    dropZone.addEventListener("drop", e => {
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        fileInput.files = e.dataTransfer.files;
+        showPreview(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  function stopCameraStream() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => t.stop());
+      mediaStream = null;
+    }
+    cameraPanel.style.display = "none";
+  }
+
+  if (openCamBtn) {
+    openCamBtn.addEventListener("click", async function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Camera capture is not supported in this browser or context. Please select an image file instead.");
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" }
+        });
+        video.srcObject = mediaStream;
+        cameraPanel.style.display = "block";
+      } catch (err) {
+        alert("Unable to access device camera: " + err.message);
+      }
+    });
+  }
+
+  if (stopCamBtn) {
+    stopCamBtn.addEventListener("click", stopCameraStream);
+  }
+
+  if (captureBtn) {
+    captureBtn.addEventListener("click", function () {
+      if (!video.videoWidth) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0);
+      canvas.toBlob(function (blob) {
+        if (!blob) return;
+        const capturedFile = new File([blob], "camera_capture.jpg", { type: "image/jpeg" });
+        const dt = new DataTransfer();
+        dt.items.add(capturedFile);
+        fileInput.files = dt.files;
+        showPreview(capturedFile);
+        stopCameraStream();
+      }, "image/jpeg", 0.92);
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Medicine History — {{ app_name }}{% endblock %}
+{% block page_heading %}My Medicine History{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Personal Medicine History</h2>
+    <p class="page-subtitle">Search, inspect, edit, or delete your personal scanned and saved medicine records. Only you can access these records.</p>
+  </div>
+  <a href="{{ url_for('scanner') }}" class="btn btn-teal">+ New Scan</a>
+</div>
+
+<div class="card" style="margin-bottom:20px;">
+  <form method="GET" action="{{ url_for('history') }}" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <div style="flex:1;min-width:240px;">
+      <label for="q" class="form-label">Search Personal Records</label>
+      <input type="text" id="q" name="q" class="form-control" value="{{ query }}" placeholder="Search by medicine name, generic name, batch number, manufacturer, or notes...">
+    </div>
+    <button type="submit" class="btn btn-primary">Search History</button>
+    {% if query %}
+      <a href="{{ url_for('history') }}" class="btn btn-outline">Reset</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if records %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Medicine Name</th>
+            <th>Scan Date</th>
+            <th>Batch Number</th>
+            <th>Expiry Date</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in records %}
+            <tr>
+              <td>
+                <a href="{{ url_for('history_detail', scan_id=rec.id) }}" style="font-weight:700;">{{ rec.medicine_name }}</a>
+                {% if rec.generic_name %}
+                  <div style="font-size:0.8rem;color:#475569;">Generic: {{ rec.generic_name }}</div>
+                {% endif %}
+                {% if rec.manufacturer %}
+                  <div style="font-size:0.78rem;color:#64748b;">{{ rec.manufacturer }}</div>
+                {% endif %}
+              </td>
+              <td style="font-size:0.85rem;white-space:nowrap;">{{ rec.scan_date[:16] if rec.scan_date else '—' }}</td>
+              <td>{{ rec.batch_number or 'Not recorded' }}</td>
+              <td style="white-space:nowrap;">{{ rec.expiry_date or 'Not available' }}</td>
+              <td>
+                <span class="badge {{ rec.expiry_info.badge_class }}">{{ rec.expiry_info.status }}</span>
+              </td>
+              <td>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a href="{{ url_for('history_detail', scan_id=rec.id) }}" class="btn btn-outline btn-sm">View / Edit</a>
+                  <a href="{{ url_for('voice_assistant', scan_id=rec.id) }}" class="btn btn-outline btn-sm">Speak</a>
+                  <form method="POST" action="{{ url_for('history_delete', scan_id=rec.id) }}" onsubmit="return confirm('Permanently delete this medicine record?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color:#64748b;margin:0;">
+      {% if query %}
+        No records matched "{{ query }}".
+      {% else %}
+        Your medicine history is currently empty. Scan or add a medicine to begin tracking.
+      {% endif %}
+    </p>
+  {% endif %}
+</div>
+{% endblock %}

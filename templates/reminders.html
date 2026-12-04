@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Medicine Reminders — {{ app_name }}{% endblock %}
+{% block page_heading %}Medicine Reminders{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Medicine Reminders</h2>
+    <p class="page-subtitle">Schedule personal reminders strictly according to instructions already given by your doctor or pharmacist.</p>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  <div>
+    <strong>Reminder Notice:</strong> This tool does not recommend doses or create treatment plans—enter only the schedule prescribed by your healthcare professional. In-app reminder alerts appear automatically while this application is open in your browser.
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: 1fr 1.6fr; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Create New Reminder</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('reminders') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="medicine_name" class="form-label">Medicine Name *</label>
+        <input type="text" id="medicine_name" name="medicine_name" class="form-control" placeholder="e.g., Metformin" required>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="reminder_date" class="form-label">Reminder Date *</label>
+          <input type="date" id="reminder_date" name="reminder_date" class="form-control" value="{{ today_iso }}" required>
+        </div>
+        <div class="form-group">
+          <label for="reminder_time" class="form-label">Reminder Time *</label>
+          <input type="time" id="reminder_time" name="reminder_time" class="form-control" required>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="frequency" class="form-label">Frequency</label>
+        <select id="frequency" name="frequency" class="form-control">
+          <option value="Once">Once</option>
+          <option value="Daily">Daily</option>
+          <option value="Twice Daily">Twice Daily</option>
+          <option value="Weekly">Weekly</option>
+          <option value="As Directed by Doctor">As Directed by Doctor</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="instructions" class="form-label">Doctor/Pharmacist Instructions *</label>
+        <textarea id="instructions" name="instructions" class="form-control" placeholder="Enter the exact instructions provided by your healthcare professional (e.g., Take after dinner as prescribed)." required></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Save Reminder</button>
+    </form>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:20px;">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Upcoming Reminders ({{ pending|length }})</h3>
+      </div>
+
+      {% if pending %}
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          {% for rem in pending %}
+            <div style="border:1px solid #e2e8f0;border-left:4px solid #0d9488;border-radius:10px;padding:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                <div>
+                  <strong style="font-size:1rem;color:#0f2942;">{{ rem.medicine_name }}</strong>
+                  <div style="font-size:0.84rem;color:#0d9488;font-weight:600;margin-top:2px;">
+                    {{ rem.reminder_date }} at {{ rem.reminder_time }} · {{ rem.frequency }}
+                  </div>
+                </div>
+                <span class="badge badge-warning">Pending</span>
+              </div>
+              <p style="margin:8px 0 12px;font-size:0.89rem;color:#334155;">{{ rem.instructions }}</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <form method="POST" action="{{ url_for('reminder_toggle', reminder_id=rem.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-teal btn-sm">Mark Completed</button>
+                </form>
+                <button type="button" class="btn btn-outline btn-sm"
+                  onclick='openEditReminderModal({{ rem.id }}, {{ rem.medicine_name|tojson }}, {{ rem.reminder_date|tojson }}, {{ rem.reminder_time|tojson }}, {{ rem.frequency|tojson }}, {{ rem.instructions|tojson }})'>
+                  Edit
+                </button>
+                <form method="POST" action="{{ url_for('reminder_delete', reminder_id=rem.id) }}" onsubmit="return confirm('Delete this reminder?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p style="color:#64748b;margin:0;">No upcoming reminders scheduled.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Completed Reminders ({{ completed|length }})</h3>
+      </div>
+
+      {% if completed %}
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          {% for rem in completed %}
+            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;background:#f8fafc;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div>
+                  <strong style="color:#475569;text-decoration:line-through;">{{ rem.medicine_name }}</strong>
+                  <div style="font-size:0.8rem;color:#64748b;">{{ rem.reminder_date }} at {{ rem.reminder_time }} · {{ rem.frequency }}</div>
+                </div>
+                <span class="badge badge-success">Completed</span>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <form method="POST" action="{{ url_for('reminder_toggle', reminder_id=rem.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-outline btn-sm">Reopen</button>
+                </form>
+                <form method="POST" action="{{ url_for('reminder_delete', reminder_id=rem.id) }}" onsubmit="return confirm('Delete this completed reminder?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p style="color:#64748b;margin:0;">No completed reminders yet.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Edit Reminder Modal -->
+<div id="editReminderModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editReminderTitle">
+  <div class="modal-dialog">
+    <div class="card-header">
+      <h3 id="editReminderTitle" class="card-title">Edit Medicine Reminder</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('editReminderModal')">&times;</button>
+    </div>
+    <form id="editReminderForm" method="POST" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="edit_rem_name" class="form-label">Medicine Name *</label>
+        <input type="text" id="edit_rem_name" name="medicine_name" class="form-control" required>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="edit_rem_date" class="form-label">Date *</label>
+          <input type="date" id="edit_rem_date" name="reminder_date" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label for="edit_rem_time" class="form-label">Time *</label>
+          <input type="time" id="edit_rem_time" name="reminder_time" class="form-control" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="edit_rem_freq" class="form-label">Frequency</label>
+        <select id="edit_rem_freq" name="frequency" class="form-control">
+          <option value="Once">Once</option>
+          <option value="Daily">Daily</option>
+          <option value="Twice Daily">Twice Daily</option>
+          <option value="Weekly">Weekly</option>
+          <option value="As Directed by Doctor">As Directed by Doctor</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="edit_rem_inst" class="form-label">Instructions *</label>
+        <textarea id="edit_rem_inst" name="instructions" class="form-control" required></textarea>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('editReminderModal')">Cancel</button>
+        <button type="submit" class="btn btn-teal">Save Reminder</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function openEditReminderModal(id, name, dateVal, timeVal, freq, inst) {
+  document.getElementById("editReminderForm").action = "/reminders/" + id + "/edit";
+  document.getElementById("edit_rem_name").value = name || "";
+  document.getElementById("edit_rem_date").value = dateVal || "";
+  document.getElementById("edit_rem_time").value = timeVal || "";
+  document.getElementById("edit_rem_freq").value = freq || "Once";
+  document.getElementById("edit_rem_inst").value = inst || "";
+  openModal("editReminderModal");
+}
+</script>
+{% endblock %}

@@ -1,0 +1,212 @@
+{% extends "admin/base.html" %}
+{% block title %}Verified Medicines — Admin Portal{% endblock %}
+{% block page_heading %}Verified Medicine Database{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Manage Verified Medicine Reference Entries</h2>
+    <p class="page-subtitle">Add, update, or remove source-cited medicine records shown to users on the Medicine Information page.</p>
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: 1fr 1.5fr; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Add Verified Medicine</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin_medicine_add') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="brand_name" class="form-label">Brand Name(s) *</label>
+        <input type="text" id="brand_name" name="brand_name" class="form-control" placeholder="e.g., Panadol (Reference)" required>
+      </div>
+
+      <div class="form-group">
+        <label for="generic_name" class="form-label">Generic Name *</label>
+        <input type="text" id="generic_name" name="generic_name" class="form-control" placeholder="e.g., Paracetamol" required>
+      </div>
+
+      <div class="form-group">
+        <label for="active_ingredients" class="form-label">Active Ingredients *</label>
+        <input type="text" id="active_ingredients" name="active_ingredients" class="form-control" required>
+      </div>
+
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="strength" class="form-label">Strength *</label>
+          <input type="text" id="strength" name="strength" class="form-control" placeholder="e.g., 500 mg" required>
+        </div>
+        <div class="form-group">
+          <label for="dosage_form" class="form-label">Dosage Form *</label>
+          <input type="text" id="dosage_form" name="dosage_form" class="form-control" placeholder="e.g., Oral Tablet" required>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="manufacturer" class="form-label">Manufacturer</label>
+        <input type="text" id="manufacturer" name="manufacturer" class="form-control" placeholder="Optional">
+      </div>
+
+      <div class="form-group">
+        <label for="uses" class="form-label">General Educational Uses *</label>
+        <textarea id="uses" name="uses" class="form-control" rows="2" required></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="warnings" class="form-label">Warnings &amp; Precautions *</label>
+        <textarea id="warnings" name="warnings" class="form-control" rows="2" required></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="storage_instructions" class="form-label">Storage Instructions *</label>
+        <input type="text" id="storage_instructions" name="storage_instructions" class="form-control" required>
+      </div>
+
+      <div class="form-group">
+        <label for="source_reference" class="form-label">Verified Source Reference *</label>
+        <input type="text" id="source_reference" name="source_reference" class="form-control" placeholder="e.g., FDA DailyMed / MedlinePlus" required>
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Add Medicine Entry</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Reference Medicines ({{ medicines|length }})</h3>
+    </div>
+
+    <form method="GET" action="{{ url_for('admin_medicines') }}" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+      <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="Search brand, generic, or active ingredient..." style="flex:1;min-width:200px;">
+      <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      {% if query %}
+        <a href="{{ url_for('admin_medicines') }}" class="btn btn-outline btn-sm">Reset</a>
+      {% endif %}
+    </form>
+
+    {% if medicines %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Medicine</th>
+              <th>Strength / Form</th>
+              <th>Source</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in medicines %}
+              <tr>
+                <td>
+                  <strong>{{ m.generic_name }}</strong>
+                  <div style="font-size:0.8rem;color:#475569;">{{ m.brand_name }}</div>
+                </td>
+                <td style="font-size:0.84rem;">
+                  {{ m.strength }}<br>
+                  <span style="color:#64748b;">{{ m.dosage_form }}</span>
+                </td>
+                <td style="font-size:0.8rem;color:#475569;">{{ m.source_reference }}</td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm" onclick='openEditMedModal({{ m|tojson }})'>Edit</button>
+                    <form method="POST" action="{{ url_for('admin_medicine_delete', med_id=m.id) }}" onsubmit="return confirm('Remove this verified medicine entry?');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:#64748b;margin:0;">No matching medicines found.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Edit Medicine Modal -->
+<div id="editMedModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editMedTitle">
+  <div class="modal-dialog" style="max-width:620px;max-height:90vh;overflow-y:auto;">
+    <div class="card-header">
+      <h3 id="editMedTitle" class="card-title">Edit Verified Medicine</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('editMedModal')">&times;</button>
+    </div>
+    <form id="editMedForm" method="POST" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Brand Name *</label>
+          <input type="text" id="em_brand" name="brand_name" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Generic Name *</label>
+          <input type="text" id="em_generic" name="generic_name" class="form-control" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Active Ingredients *</label>
+        <input type="text" id="em_active" name="active_ingredients" class="form-control" required>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Strength *</label>
+          <input type="text" id="em_strength" name="strength" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Dosage Form *</label>
+          <input type="text" id="em_form" name="dosage_form" class="form-control" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Manufacturer</label>
+        <input type="text" id="em_mfg" name="manufacturer" class="form-control">
+      </div>
+      <div class="form-group">
+        <label class="form-label">General Uses *</label>
+        <textarea id="em_uses" name="uses" class="form-control" rows="2" required></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Warnings &amp; Precautions *</label>
+        <textarea id="em_warnings" name="warnings" class="form-control" rows="2" required></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Storage Instructions *</label>
+        <input type="text" id="em_storage" name="storage_instructions" class="form-control" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Source Reference *</label>
+        <input type="text" id="em_source" name="source_reference" class="form-control" required>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('editMedModal')">Cancel</button>
+        <button type="submit" class="btn btn-teal">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function openEditMedModal(m) {
+  document.getElementById("editMedForm").action = "/admin/medicines/" + m.id + "/edit";
+  document.getElementById("em_brand").value = m.brand_name || "";
+  document.getElementById("em_generic").value = m.generic_name || "";
+  document.getElementById("em_active").value = m.active_ingredients || "";
+  document.getElementById("em_strength").value = m.strength || "";
+  document.getElementById("em_form").value = m.dosage_form || "";
+  document.getElementById("em_mfg").value = m.manufacturer || "";
+  document.getElementById("em_uses").value = m.uses || "";
+  document.getElementById("em_warnings").value = m.warnings || "";
+  document.getElementById("em_storage").value = m.storage_instructions || "";
+  document.getElementById("em_source").value = m.source_reference || "";
+  openModal("editMedModal");
+}
+</script>
+{% endblock %}

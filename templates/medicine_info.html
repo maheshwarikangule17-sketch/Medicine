@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Medicine Information — {{ app_name }}{% endblock %}
+{% block page_heading %}Medicine Information{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Verified Medicine Information</h2>
+    <p class="page-subtitle">Search the local verified educational dataset by brand name or generic name. No dosages or prescriptions are recommended here.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:22px;">
+  <form method="GET" action="{{ url_for('medicine_info') }}" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <div style="flex:1;min-width:240px;">
+      <label for="q" class="form-label">Search by Brand Name, Generic Name, or Active Ingredient</label>
+      <input type="text" id="q" name="q" class="form-control" value="{{ query }}" list="medicineNamesList" placeholder="e.g., Ibuprofen, Advil, Paracetamol, Amoxicillin...">
+      <datalist id="medicineNamesList">
+        {% for item in all_medicines %}
+          <option value="{{ item.generic_name }}">
+          <option value="{{ item.brand_name.replace(' (Reference)', '') }}">
+        {% endfor %}
+      </datalist>
+    </div>
+    <button type="submit" class="btn btn-primary">Search Database</button>
+    {% if query or selected_id %}
+      <a href="{{ url_for('medicine_info') }}" class="btn btn-outline">Show All</a>
+    {% endif %}
+  </form>
+</div>
+
+{% if query and not results %}
+  <div class="alert alert-warning" role="status">
+    <div>
+      <strong>No Verified Match Found for "{{ query }}":</strong><br>
+      Verified information is not available for this medicine. Please consult a qualified pharmacist or healthcare professional.
+    </div>
+  </div>
+{% elif results %}
+  <div style="display:flex;flex-direction:column;gap:18px;">
+    {% for med in results %}
+      <article class="card">
+        <div class="card-header" style="border-bottom:1px solid #e2e8f0;padding-bottom:14px;">
+          <div>
+            <h3 class="card-title" style="font-size:1.18rem;">{{ med.generic_name }}</h3>
+            <div style="font-size:0.88rem;color:#475569;margin-top:3px;">
+              <strong>Brand Reference:</strong> {{ med.brand_name }}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="badge badge-success">Verified Dataset Entry</span>
+            <a href="{{ url_for('voice_assistant', medicine_id=med.id) }}" class="btn btn-teal btn-sm">
+              Read Aloud
+            </a>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:16px;">
+          <div>
+            <div class="form-label" style="font-size:0.78rem;color:#64748b;text-transform:uppercase;">Active Ingredients</div>
+            <div>{{ med.active_ingredients }}</div>
+          </div>
+          <div>
+            <div class="form-label" style="font-size:0.78rem;color:#64748b;text-transform:uppercase;">Strength &amp; Dosage Form</div>
+            <div>{{ med.strength }} · {{ med.dosage_form }}</div>
+          </div>
+          <div>
+            <div class="form-label" style="font-size:0.78rem;color:#64748b;text-transform:uppercase;">Manufacturer</div>
+            <div>{{ med.manufacturer or 'Not specified' }}</div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+            <strong style="color:#0f2942;display:block;margin-bottom:4px;">General Uses (Educational)</strong>
+            <p style="margin:0;color:#334155;font-size:0.92rem;">{{ med.uses }}</p>
+          </div>
+
+          <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;">
+            <strong style="color:#92400e;display:block;margin-bottom:4px;">Warnings &amp; Precautions</strong>
+            <p style="margin:0;color:#78350f;font-size:0.92rem;">{{ med.warnings }}</p>
+          </div>
+
+          <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:12px 14px;">
+            <strong style="color:#0f766e;display:block;margin-bottom:4px;">Storage Instructions</strong>
+            <p style="margin:0;color:#115e59;font-size:0.92rem;">{{ med.storage_instructions }}</p>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;font-size:0.8rem;color:#64748b;">
+          <strong>Source Reference:</strong> {{ med.source_reference }}
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

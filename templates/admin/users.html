@@ -1,0 +1,66 @@
+{% extends "admin/base.html" %}
+{% block title %}Registered Users — Admin Portal{% endblock %}
+{% block page_heading %}Registered User Accounts{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Registered Users</h2>
+    <p class="page-subtitle">Overview of standard user accounts and aggregate activity counts. Passwords are stored exclusively as hashes and never exposed.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px;">
+  <form method="GET" action="{{ url_for('admin_users') }}" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <div style="flex:1;min-width:240px;">
+      <label for="q" class="form-label">Search Users by Name or Email</label>
+      <input type="text" id="q" name="q" class="form-control" value="{{ query }}" placeholder="Search full name or email address...">
+    </div>
+    <button type="submit" class="btn btn-primary">Search</button>
+    {% if query %}
+      <a href="{{ url_for('admin_users') }}" class="btn btn-outline">Reset</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="card">
+  {% if users %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Full Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Saved Scans</th>
+            <th>Reminders</th>
+            <th>Registered</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+            <tr>
+              <td>#{{ u.id }}</td>
+              <td><strong>{{ u.full_name }}</strong></td>
+              <td>{{ u.email }}</td>
+              <td>{{ u.phone or '—' }}</td>
+              <td><span class="badge badge-muted">{{ u.scan_count }}</span></td>
+              <td><span class="badge badge-muted">{{ u.reminder_count }}</span></td>
+              <td style="font-size:0.84rem;color:#64748b;">{{ u.created_at[:16] if u.created_at else '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p style="color:#64748b;margin:0;">
+      {% if query %}
+        No users matched "{{ query }}".
+      {% else %}
+        No standard user accounts have registered yet.
+      {% endif %}
+    </p>
+  {% endif %}
+</div>
+{% endblock %}

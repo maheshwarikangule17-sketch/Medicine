@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Expiry Checker — {{ app_name }}{% endblock %}
+{% block page_heading %}Medicine Expiry Checker{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Medicine Expiry Checker</h2>
+    <p class="page-subtitle">Add and track expiry dates against today's date ({{ today_iso }}). Medicines expiring within 30 days are flagged automatically.</p>
+  </div>
+</div>
+
+{% if counts['Expired'] > 0 %}
+  <div class="alert alert-error">
+    <div>
+      <strong>Expired Medicine Alert:</strong> You have {{ counts['Expired'] }} expired medicine record(s). Do not consume expired medicines—consult a pharmacist for safe disposal.
+    </div>
+  </div>
+{% endif %}
+
+{% if counts['Expiring Soon'] > 0 %}
+  <div class="alert alert-warning">
+    <div>
+      <strong>Expiring Soon Warning:</strong> You have {{ counts['Expiring Soon'] }} medicine record(s) expiring within the next 30 days.
+    </div>
+  </div>
+{% endif %}
+
+<div class="grid-2" style="grid-template-columns: 1fr 1.65fr; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Add Medicine for Expiry Check</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('expiry_checker') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="medicine_name" class="form-label">Medicine Name *</label>
+        <input type="text" id="medicine_name" name="medicine_name" class="form-control" placeholder="e.g., Amoxicillin 500mg" required>
+      </div>
+
+      <div class="form-group">
+        <label for="batch_number" class="form-label">Batch / Lot Number (Optional)</label>
+        <input type="text" id="batch_number" name="batch_number" class="form-control" placeholder="e.g., LOT-4421">
+      </div>
+
+      <div class="form-group">
+        <label for="manufacturing_date" class="form-label">Manufacturing Date (Optional)</label>
+        <input type="date" id="manufacturing_date" name="manufacturing_date" class="form-control">
+      </div>
+
+      <div class="form-group">
+        <label for="expiry_date" class="form-label">Expiry Date</label>
+        <input type="date" id="expiry_date" name="expiry_date" class="form-control">
+        <div class="form-hint">Leave blank if unreadable or unavailable. Never guess an expiry date.</div>
+      </div>
+
+      <div class="form-group">
+        <label for="notes" class="form-label">Notes (Optional)</label>
+        <input type="text" id="notes" name="notes" class="form-control" placeholder="e.g., Kept in hallway cabinet">
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Save &amp; Check Expiry</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Saved Expiry Status List</h3>
+    </div>
+
+    <div class="filter-pills">
+      <a href="{{ url_for('expiry_checker', status='all') }}" class="filter-pill {% if status_filter == 'all' %}active{% endif %}">All ({{ counts['all'] }})</a>
+      <a href="{{ url_for('expiry_checker', status='Expired') }}" class="filter-pill {% if status_filter == 'Expired' %}active{% endif %}">Expired ({{ counts['Expired'] }})</a>
+      <a href="{{ url_for('expiry_checker', status='Expiring Soon') }}" class="filter-pill {% if status_filter == 'Expiring Soon' %}active{% endif %}">Expiring Soon ({{ counts['Expiring Soon'] }})</a>
+      <a href="{{ url_for('expiry_checker', status='Not Expired') }}" class="filter-pill {% if status_filter == 'Not Expired' %}active{% endif %}">Not Expired ({{ counts['Not Expired'] }})</a>
+      <a href="{{ url_for('expiry_checker', status='Expiry Date Not Available') }}" class="filter-pill {% if status_filter == 'Expiry Date Not Available' %}active{% endif %}">Date Not Available ({{ counts['Expiry Date Not Available'] }})</a>
+    </div>
+
+    {% if records %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Medicine</th>
+              <th>Dates</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rec in records %}
+              <tr>
+                <td>
+                  <strong>{{ rec.medicine_name }}</strong>
+                  {% if rec.batch_number %}
+                    <div style="font-size:0.78rem;color:#64748b;">Batch: {{ rec.batch_number }}</div>
+                  {% endif %}
+                  <div style="font-size:0.8rem;color:#475569;margin-top:4px;">{{ rec.expiry_info.message }}</div>
+                </td>
+                <td style="white-space:nowrap;font-size:0.84rem;">
+                  <div><strong>EXP:</strong> {{ rec.expiry_date or 'Not Available' }}</div>
+                  <div style="color:#64748b;"><strong>MFG:</strong> {{ rec.manufacturing_date or '—' }}</div>
+                </td>
+                <td>
+                  <span class="badge {{ rec.expiry_info.badge_class }}">{{ rec.expiry_info.status }}</span>
+                </td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm"
+                      onclick='openEditExpiryModal({{ rec.id }}, {{ rec.medicine_name|tojson }}, {{ (rec.batch_number or "")|tojson }}, {{ (rec.manufacturing_date or "")|tojson }}, {{ (rec.expiry_date or "")|tojson }})'>
+                      Edit
+                    </button>
+                    <a href="{{ url_for('voice_assistant', scan_id=rec.id) }}" class="btn btn-outline btn-sm">Speak</a>
+                    <form method="POST" action="{{ url_for('expiry_delete', record_id=rec.id) }}" onsubmit="return confirm('Delete this medicine expiry record?');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p style="color:#64748b;margin:0;">No medicine records match this filter.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Edit Expiry Modal -->
+<div id="editExpiryModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editExpiryTitle">
+  <div class="modal-dialog">
+    <div class="card-header">
+      <h3 id="editExpiryTitle" class="card-title">Update Medicine Expiry Record</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('editExpiryModal')">&times;</button>
+    </div>
+    <form id="editExpiryForm" method="POST" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="edit_med_name" class="form-label">Medicine Name *</label>
+        <input type="text" id="edit_med_name" name="medicine_name" class="form-control" required>
+      </div>
+      <div class="form-group">
+        <label for="edit_batch" class="form-label">Batch Number</label>
+        <input type="text" id="edit_batch" name="batch_number" class="form-control">
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="edit_mfg" class="form-label">Manufacturing Date</label>
+          <input type="date" id="edit_mfg" name="manufacturing_date" class="form-control">
+        </div>
+        <div class="form-group">
+          <label for="edit_exp" class="form-label">Expiry Date</label>
+          <input type="date" id="edit_exp" name="expiry_date" class="form-control">
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('editExpiryModal')">Cancel</button>
+        <button type="submit" class="btn btn-teal">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function openEditExpiryModal(id, name, batch, mfg, exp) {
+  document.getElementById("editExpiryForm").action = "/expiry-checker/" + id + "/update";
+  document.getElementById("edit_med_name").value = name || "";
+  document.getElementById("edit_batch").value = batch || "";
+  document.getElementById("edit_mfg").value = mfg || "";
+  document.getElementById("edit_exp").value = exp || "";
+  openModal("editExpiryModal");
+}
+</script>
+{% endblock %}

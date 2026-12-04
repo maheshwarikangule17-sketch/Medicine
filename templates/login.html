@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="Medical Shield Emblem">
+      <div>
+        <h1>{{ app_name }}</h1>
+        <p>{{ app_tagline }}</p>
+      </div>
+    </div>
+
+    <h2 style="margin:0 0 6px;font-size:1.3rem;color:#0f2942;">User Sign In</h2>
+    <p style="margin:0 0 20px;font-size:0.88rem;color:#475569;">Sign in to access your personal medicine dashboard and safety tools.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }}" role="alert">
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('login') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="email" class="form-label">Email Address</label>
+        <input type="email" id="email" name="email" class="form-control" value="{{ email_val }}" placeholder="name@example.com" required autofocus>
+      </div>
+
+      <div class="form-group">
+        <label for="password" class="form-label">Password</label>
+        <input type="password" id="password" name="password" class="form-control" placeholder="Enter your password" required>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to Dashboard</button>
+    </form>
+
+    <p style="margin:18px 0 0;text-align:center;font-size:0.88rem;color:#475569;">
+      New to the system? <a href="{{ url_for('register') }}" style="font-weight:600;">Create a user account</a>
+    </p>
+    <p style="margin:10px 0 0;text-align:center;font-size:0.8rem;color:#64748b;">
+      Authorized administrator? <a href="{{ url_for('admin_login') }}" style="font-weight:600;">Administrator Login</a>
+    </p>
+  </div>
+
+  <div class="auth-disclaimer">
+    <strong>Disclaimer:</strong> {{ app_disclaimer }}
+  </div>
+</body>
+</html>

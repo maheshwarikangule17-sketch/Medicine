@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administrator Sign In — {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page" style="background: linear-gradient(135deg, #091a2c 0%, #0f2942 60%, #163a5c 100%);">
+  <div class="auth-card" style="border-top: 5px solid #0d9488;">
+    <div class="auth-brand">
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="Medical Shield Emblem">
+      <div>
+        <h1>{{ app_name }}</h1>
+        <p>Restricted Administrator Portal</p>
+      </div>
+    </div>
+
+    <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:0.75rem;font-weight:700;border:1px solid #bfdbfe;margin-bottom:12px;">
+      Authorized Personnel Only
+    </div>
+
+    <h2 style="margin:0 0 6px;font-size:1.3rem;color:#0f2942;">Administrator Sign In</h2>
+    <p style="margin:0 0 20px;font-size:0.88rem;color:#475569;">Sign in with your administrator credentials to manage verified medicines, interactions, and system oversight.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }}" role="alert">
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('admin_login') }}" autocomplete="off" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="email" class="form-label">Administrator Email</label>
+        <input type="email" id="email" name="email" class="form-control" value="{{ email_val }}" placeholder="Enter administrator email" required autofocus>
+      </div>
+
+      <div class="form-group">
+        <label for="password" class="form-label">Administrator Password</label>
+        <input type="password" id="password" name="password" class="form-control" placeholder="Enter administrator password" required>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to Admin Panel</button>
+    </form>
+
+    <p style="margin:18px 0 0;text-align:center;font-size:0.86rem;color:#475569;">
+      Standard user account? <a href="{{ url_for('login') }}" style="font-weight:600;">Go to User Login</a>
+    </p>
+  </div>
+
+  <div class="auth-disclaimer">
+    <strong>Disclaimer:</strong> {{ app_disclaimer }}
+  </div>
+</body>
+</html>

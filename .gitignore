@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+database/
+uploads/
+.env
+PROJECT_REPORT.docx
+PROJECT_REPORT_80_Pages.docx

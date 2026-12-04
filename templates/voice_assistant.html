@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}Voice Assistant — {{ app_name }}{% endblock %}
+{% block page_heading %}Voice Assistant{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Voice Assistant (Speech Synthesis)</h2>
+    <p class="page-subtitle">Listen to medicine information, warnings, expiry status, and verified interaction alerts using your browser's Speech Synthesis API.</p>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  <div>
+    <strong>Note:</strong> The Voice Assistant reads verified text and your saved record statuses aloud for accessibility. It does not generate or provide medical advice.
+  </div>
+</div>
+
+<div id="speechUnsupportedAlert" class="alert alert-error" style="display:none;">
+  <span>Your current browser does not support the Web Speech Synthesis API. Please try a modern desktop or mobile browser such as Chrome, Edge, or Safari.</span>
+</div>
+
+<div class="grid-2" style="grid-template-columns: 1fr 1.25fr; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Load Content to Read Aloud</h3>
+    </div>
+
+    <div class="form-group">
+      <label for="selectMedicine" class="form-label">1. Verified Medicine Information &amp; Warnings</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="selectMedicine" class="form-control" style="flex:1;">
+          <option value="">-- Choose a verified medicine --</option>
+          {% for m in medicines %}
+            <option value="{{ loop.index0 }}">{{ m.generic_name }} ({{ m.brand_name }})</option>
+          {% endfor %}
+        </select>
+        <button type="button" id="loadMedInfoBtn" class="btn btn-outline btn-sm">Load Info</button>
+        <button type="button" id="loadMedWarnBtn" class="btn btn-outline btn-sm">Warnings Only</button>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="selectSavedScan" class="form-label">2. Your Saved Medicine Expiry Status</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="selectSavedScan" class="form-control" style="flex:1;">
+          <option value="">-- Choose a saved medicine --</option>
+          {% for s in scans %}
+            <option value="{{ loop.index0 }}">{{ s.medicine_name }} — {{ s.expiry_info.status }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" id="loadExpiryBtn" class="btn btn-outline btn-sm">Load Expiry Status</button>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="selectInteraction" class="form-label">3. Verified Drug Interaction Results</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="selectInteraction" class="form-control" style="flex:1;">
+          <option value="">-- Choose a verified interaction --</option>
+          {% for i in interactions %}
+            <option value="{{ loop.index0 }}">{{ i.medicine_a }} + {{ i.medicine_b }} ({{ i.severity }})</option>
+          {% endfor %}
+        </select>
+        <button type="button" id="loadInteractionBtn" class="btn btn-outline btn-sm">Load Alert</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Speech Controls &amp; Script</h3>
+      <span id="speechStatusBadge" class="badge badge-muted">Ready</span>
+    </div>
+
+    <div class="form-group">
+      <label for="speechTextArea" class="form-label">Text to Read Aloud</label>
+      <textarea id="speechTextArea" class="form-control" rows="7" placeholder="Select an item on the left or type/paste text here to listen...">{{ preset_text }}</textarea>
+    </div>
+
+    <div class="grid-2">
+      <div class="form-group">
+        <label for="voiceSelect" class="form-label">Voice</label>
+        <select id="voiceSelect" class="form-control"></select>
+      </div>
+      <div class="form-group">
+        <label for="rateRange" class="form-label">Speech Speed: <span id="rateValue">1.0</span>x</label>
+        <input type="range" id="rateRange" min="0.7" max="1.4" step="0.1" value="1.0" style="width:100%;margin-top:8px;">
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+      <button type="button" id="playSpeechBtn" class="btn btn-teal">Play</button>
+      <button type="button" id="pauseSpeechBtn" class="btn btn-primary">Pause / Resume</button>
+      <button type="button" id="stopSpeechBtn" class="btn btn-danger">Stop</button>
+      <button type="button" id="clearSpeechBtn" class="btn btn-outline">Clear</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const medicinesData = {{ medicines|tojson }};
+  const scansData = {{ scans|tojson }};
+  const interactionsData = {{ interactions|tojson }};
+
+  const textArea = document.getElementById("speechTextArea");
+  const statusBadge = document.getElementById("speechStatusBadge");
+  const voiceSelect = document.getElementById("voiceSelect");
+  const rateRange = document.getElementById("rateRange");
+  const rateValue = document.getElementById("rateValue");
+
+  const playBtn = document.getElementById("playSpeechBtn");
+  const pauseBtn = document.getElementById("pauseSpeechBtn");
+  const stopBtn = document.getElementById("stopSpeechBtn");
+  const clearBtn = document.getElementById("clearSpeechBtn");
+
+  const unsupportedAlert = document.getElementById("speechUnsupportedAlert");
+
+  if (!("speechSynthesis" in window)) {
+    unsupportedAlert.style.display = "flex";
+    [playBtn, pauseBtn, stopBtn].forEach(b => b.disabled = true);
+    return;
+  }
+
+  const synth = window.speechSynthesis;
+  let voices = [];
+
+  function populateVoices() {
+    voices = synth.getVoices() || [];
+    voiceSelect.innerHTML = "";
+    if (!voices.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "Default System Voice";
+      opt.value = "";
+      voiceSelect.appendChild(opt);
+      return;
+    }
+    voices.forEach((v, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = v.name + " (" + v.lang + ")";
+      if (v.lang.startsWith("en") && v.default) {
+        opt.selected = true;
+      }
+      voiceSelect.appendChild(opt);
+    });
+  }
+
+  populateVoices();
+  if (typeof synth.onvoiceschanged !== "undefined") {
+    synth.onvoiceschanged = populateVoices;
+  }
+
+  rateRange.addEventListener("input", function () {
+    rateValue.textContent = Number(rateRange.value).toFixed(1);
+  });
+
+  function setStatus(label, cls) {
+    statusBadge.textContent = label;
+    statusBadge.className = "badge " + cls;
+  }
+
+  playBtn.addEventListener("click", function () {
+    const content = textArea.value.trim();
+    if (!content) {
+      alert("Please select an item or enter text to read aloud.");
+      return;
+    }
+
+    if (synth.paused) {
+      synth.resume();
+      setStatus("Speaking", "badge-success");
+      return;
+    }
+
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(content);
+    utterance.rate = parseFloat(rateRange.value) || 1.0;
+
+    if (voiceSelect.value !== "" && voices[parseInt(voiceSelect.value, 10)]) {
+      utterance.voice = voices[parseInt(voiceSelect.value, 10)];
+    }
+
+    utterance.onstart = () => setStatus("Speaking", "badge-success");
+    utterance.onpause = () => setStatus("Paused", "badge-warning");
+    utterance.onresume = () => setStatus("Speaking", "badge-success");
+    utterance.onend = () => setStatus("Finished", "badge-muted");
+    utterance.onerror = () => setStatus("Stopped", "badge-danger");
+
+    synth.speak(utterance);
+  });
+
+  pauseBtn.addEventListener("click", function () {
+    if (!synth.speaking) return;
+    if (synth.paused) {
+      synth.resume();
+      setStatus("Speaking", "badge-success");
+    } else {
+      synth.pause();
+      setStatus("Paused", "badge-warning");
+    }
+  });
+
+  stopBtn.addEventListener("click", function () {
+    synth.cancel();
+    setStatus("Stopped", "badge-muted");
+  });
+
+  clearBtn.addEventListener("click", function () {
+    synth.cancel();
+    textArea.value = "";
+    setStatus("Ready", "badge-muted");
+  });
+
+  document.getElementById("loadMedInfoBtn").addEventListener("click", function () {
+    const idx = document.getElementById("selectMedicine").value;
+    if (idx === "") return;
+    const m = medicinesData[parseInt(idx, 10)];
+    textArea.value =
+      `Medicine Information for ${m.generic_name}, brand reference ${m.brand_name}. ` +
+      `Active ingredients: ${m.active_ingredients}. ` +
+      `Strength and dosage form: ${m.strength}, ${m.dosage_form}. ` +
+      `General educational uses: ${m.uses} ` +
+      `Warnings and precautions: ${m.warnings} ` +
+      `Storage instructions: ${m.storage_instructions}`;
+  });
+
+  document.getElementById("loadMedWarnBtn").addEventListener("click", function () {
+    const idx = document.getElementById("selectMedicine").value;
+    if (idx === "") return;
+    const m = medicinesData[parseInt(idx, 10)];
+    textArea.value = `Safety Warnings for ${m.generic_name}: ${m.warnings}`;
+  });
+
+  document.getElementById("loadExpiryBtn").addEventListener("click", function () {
+    const idx = document.getElementById("selectSavedScan").value;
+    if (idx === "") return;
+    const s = scansData[parseInt(idx, 10)];
+    textArea.value =
+      `Saved medicine record for ${s.medicine_name}. ` +
+      `Batch number: ${s.batch_number || "not recorded"}. ` +
+      `Expiry date: ${s.expiry_date || "not available"}. ` +
+      `Expiry status: ${s.expiry_info.status}. ${s.expiry_info.message}`;
+  });
+
+  document.getElementById("loadInteractionBtn").addEventListener("click", function () {
+    const idx = document.getElementById("selectInteraction").value;
+    if (idx === "") return;
+    const inter = interactionsData[parseInt(idx, 10)];
+    textArea.value =
+      `Verified Drug Interaction Alert between ${inter.medicine_a} and ${inter.medicine_b}. ` +
+      `Severity: ${inter.severity}. ${inter.explanation} Source: ${inter.source}`;
+  });
+
+  window.addEventListener("beforeunload", function () {
+    synth.cancel();
+  });
+});
+</script>
+{% endblock %}

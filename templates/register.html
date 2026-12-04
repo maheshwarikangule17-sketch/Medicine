@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account — {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="Medical Shield Emblem">
+      <div>
+        <h1>{{ app_name }}</h1>
+        <p>{{ app_tagline }}</p>
+      </div>
+    </div>
+
+    <h2 style="margin:0 0 6px;font-size:1.3rem;color:#0f2942;">Create User Account</h2>
+    <p style="margin:0 0 20px;font-size:0.88rem;color:#475569;">Register to scan labels, track expiry dates, and manage your medicine reminders.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }}" role="alert">
+            <span>{{ message }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('register') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="full_name" class="form-label">Full Name *</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ form_data.full_name }}" placeholder="e.g., Aarav Sharma" required minlength="2">
+      </div>
+
+      <div class="form-group">
+        <label for="email" class="form-label">Email Address *</label>
+        <input type="email" id="email" name="email" class="form-control" value="{{ form_data.email }}" placeholder="name@example.com" required>
+      </div>
+
+      <div class="form-group">
+        <label for="phone" class="form-label">Phone Number (Optional)</label>
+        <input type="tel" id="phone" name="phone" class="form-control" value="{{ form_data.phone }}" placeholder="Optional contact number">
+      </div>
+
+      <div class="form-group">
+        <label for="password" class="form-label">Password *</label>
+        <input type="password" id="password" name="password" class="form-control" placeholder="Minimum 6 characters" required minlength="6">
+      </div>
+
+      <div class="form-group">
+        <label for="confirm_password" class="form-label">Confirm Password *</label>
+        <input type="password" id="confirm_password" name="confirm_password" class="form-control" placeholder="Re-enter password" required minlength="6">
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Create Account</button>
+    </form>
+
+    <p style="margin:18px 0 0;text-align:center;font-size:0.88rem;color:#475569;">
+      Already have an account? <a href="{{ url_for('login') }}" style="font-weight:600;">Log in here</a>
+    </p>
+  </div>
+
+  <div class="auth-disclaimer">
+    <strong>Disclaimer:</strong> {{ app_disclaimer }}
+  </div>
+</body>
+</html>

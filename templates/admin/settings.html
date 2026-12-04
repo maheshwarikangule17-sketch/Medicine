@@ -1,0 +1,68 @@
+{% extends "admin/base.html" %}
+{% block title %}Admin Security &amp; Password — Admin Portal{% endblock %}
+{% block page_heading %}Administrator Security &amp; Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Administrator Security &amp; Password Settings</h2>
+    <p class="page-subtitle">Manage administrator profile details and rotate your password securely.</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Administrator Profile</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin_profile_update') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label class="form-label">Administrator Email</label>
+        <input type="email" class="form-control" value="{{ admin_user.email }}" disabled>
+        <div class="form-hint">Account created: {{ admin_user.created_at[:16] if admin_user.created_at else '—' }}</div>
+      </div>
+
+      <div class="form-group">
+        <label for="full_name" class="form-label">Display Name *</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ admin_user.full_name }}" required minlength="2">
+      </div>
+
+      <button type="submit" class="btn btn-teal">Update Profile</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Change Administrator Password</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin_password_change') }}" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="current_password" class="form-label">Current Password *</label>
+        <input type="password" id="current_password" name="current_password" class="form-control" required>
+      </div>
+
+      <div class="form-group">
+        <label for="new_password" class="form-label">New Password *</label>
+        <input type="password" id="new_password" name="new_password" class="form-control" minlength="8" placeholder="Minimum 8 characters" required>
+      </div>
+
+      <div class="form-group">
+        <label for="confirm_password" class="form-label">Confirm New Password *</label>
+        <input type="password" id="confirm_password" name="confirm_password" class="form-control" minlength="8" required>
+      </div>
+
+      <button type="submit" class="btn btn-primary">Update Administrator Password</button>
+    </form>
+
+    <div style="margin-top:16px;font-size:0.82rem;color:#475569;">
+      <strong>Security Note:</strong> Passwords are stored exclusively using salted cryptographic hashes (`werkzeug.security`). Last credential update: {{ admin_user.updated_at[:16] if admin_user.updated_at else '—' }}.
+    </div>
+  </div>
+</div>
+{% endblock %}

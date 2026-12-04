@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Drug Interaction Checker — {{ app_name }}{% endblock %}
+{% block page_heading %}Drug Interaction Checker{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Drug Interaction Checker</h2>
+    <p class="page-subtitle">Check two medicines against the verified interaction dataset. Absence of a result never guarantees safety.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:22px;">
+  <form method="POST" action="{{ url_for('interaction_checker') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="grid-2">
+      <div class="form-group">
+        <label for="medicine_a" class="form-label">First Medicine Name *</label>
+        <input type="text" id="medicine_a" name="medicine_a" class="form-control" value="{{ med_a }}" list="interactionSuggestions" placeholder="e.g., Warfarin, Advil, Omeprazole..." required>
+      </div>
+      <div class="form-group">
+        <label for="medicine_b" class="form-label">Second Medicine Name *</label>
+        <input type="text" id="medicine_b" name="medicine_b" class="form-control" value="{{ med_b }}" list="interactionSuggestions" placeholder="e.g., Aspirin, Ibuprofen, Clopidogrel..." required>
+      </div>
+    </div>
+
+    <datalist id="interactionSuggestions">
+      {% for term in suggestions %}
+        <option value="{{ term }}">
+      {% endfor %}
+    </datalist>
+
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <button type="submit" class="btn btn-primary">Check Verified Interactions</button>
+      <span style="font-size:0.82rem;color:#64748b;">Tip: You can enter brand or generic names (e.g., Advil + Warfarin).</span>
+    </div>
+  </form>
+</div>
+
+{% if checked %}
+  {% if same_medicine_warning %}
+    <div class="alert alert-warning">
+      <div>
+        <strong>Duplicate Medicine Entered:</strong> You entered "{{ med_a }}" in both fields. Taking two products with the same active ingredient can lead to accidental overdose. Always check active ingredients with a pharmacist or doctor.
+      </div>
+    </div>
+  {% elif matches %}
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      {% for item in matches %}
+        <div class="card" style="border-left: 5px solid {% if item.severity == 'Major' %}#dc2626{% elif item.severity == 'Moderate' %}#d97706{% else %}#2563eb{% endif %};">
+          <div class="card-header">
+            <h3 class="card-title">
+              {{ item.medicine_a }} + {{ item.medicine_b }}
+            </h3>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="badge {% if item.severity == 'Major' %}badge-danger{% elif item.severity == 'Moderate' %}badge-warning{% else %}badge-muted{% endif %}">
+                Severity: {{ item.severity }}
+              </span>
+              <a href="{{ url_for('voice_assistant', text=('Interaction warning between ' ~ item.medicine_a ~ ' and ' ~ item.medicine_b ~ '. Severity: ' ~ item.severity ~ '. ' ~ item.explanation ~ ' Source: ' ~ item.source)) }}" class="btn btn-teal btn-sm">
+                Read Aloud
+              </a>
+            </div>
+          </div>
+          <p style="margin:0 0 12px;color:#1e293b;">{{ item.explanation }}</p>
+          <div style="font-size:0.82rem;color:#64748b;">
+            <strong>Information Source:</strong> {{ item.source }}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card" style="border-left: 5px solid #d97706;">
+      <h3 class="card-title" style="margin-bottom:8px;">Result for "{{ med_a }}" &amp; "{{ med_b }}"</h3>
+      <p style="margin:0 0 12px;color:#78350f;font-weight:500;">
+        No verified interaction information was found in the available database. This does not guarantee that the combination is safe. Please consult a doctor or pharmacist.
+      </p>
+      <a href="{{ url_for('voice_assistant', text='No verified interaction information was found in the available database. This does not guarantee that the combination is safe. Please consult a doctor or pharmacist.') }}" class="btn btn-outline btn-sm">
+        Listen to Result
+      </a>
+    </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

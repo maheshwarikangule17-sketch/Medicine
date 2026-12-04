@@ -1,0 +1,150 @@
+{% extends "admin/base.html" %}
+{% block title %}Drug Interactions — Admin Portal{% endblock %}
+{% block page_heading %}Verified Drug Interactions{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Manage Verified Drug Interactions</h2>
+    <p class="page-subtitle">Maintain evidence-backed drug interaction warnings and citations used by the Drug Interaction Checker.</p>
+  </div>
+</div>
+
+<div class="grid-2" style="grid-template-columns: 1fr 1.5fr; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Add Verified Interaction</h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin_interaction_add') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="medicine_a" class="form-label">First Medicine / Substance *</label>
+        <input type="text" id="medicine_a" name="medicine_a" class="form-control" placeholder="e.g., Warfarin" required>
+      </div>
+
+      <div class="form-group">
+        <label for="medicine_b" class="form-label">Second Medicine / Substance *</label>
+        <input type="text" id="medicine_b" name="medicine_b" class="form-control" placeholder="e.g., Aspirin" required>
+      </div>
+
+      <div class="form-group">
+        <label for="severity" class="form-label">Severity *</label>
+        <select id="severity" name="severity" class="form-control" required>
+          <option value="Major">Major</option>
+          <option value="Moderate">Moderate</option>
+          <option value="Minor">Minor</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="explanation" class="form-label">Verified Explanation *</label>
+        <textarea id="explanation" name="explanation" class="form-control" rows="4" required></textarea>
+      </div>
+
+      <div class="form-group">
+        <label for="source" class="form-label">Verified Source *</label>
+        <input type="text" id="source" name="source" class="form-control" placeholder="e.g., FDA Drug Safety Communication" required>
+      </div>
+
+      <button type="submit" class="btn btn-teal" style="width:100%;">Add Interaction</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">Interaction Records ({{ interactions|length }})</h3>
+    </div>
+
+    <form method="GET" action="{{ url_for('admin_interactions') }}" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+      <input type="text" name="q" class="form-control" value="{{ query }}" placeholder="Search medicine name or severity..." style="flex:1;min-width:200px;">
+      <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      {% if query %}
+        <a href="{{ url_for('admin_interactions') }}" class="btn btn-outline btn-sm">Reset</a>
+      {% endif %}
+    </form>
+
+    {% if interactions %}
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        {% for inter in interactions %}
+          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="color:#0f2942;">{{ inter.medicine_a }} + {{ inter.medicine_b }}</strong>
+              <span class="badge {% if inter.severity == 'Major' %}badge-danger{% elif inter.severity == 'Moderate' %}badge-warning{% else %}badge-muted{% endif %}">{{ inter.severity }}</span>
+            </div>
+            <p style="margin:8px 0;font-size:0.87rem;color:#334155;">{{ inter.explanation }}</p>
+            <div style="font-size:0.78rem;color:#64748b;margin-bottom:10px;"><strong>Source:</strong> {{ inter.source }}</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick='openEditInterModal({{ inter|tojson }})'>Edit</button>
+              <form method="POST" action="{{ url_for('admin_interaction_delete', inter_id=inter.id) }}" onsubmit="return confirm('Delete this interaction entry?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p style="color:#64748b;margin:0;">No interaction records match your search.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Edit Interaction Modal -->
+<div id="editInterModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editInterTitle">
+  <div class="modal-dialog">
+    <div class="card-header">
+      <h3 id="editInterTitle" class="card-title">Edit Verified Interaction</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('editInterModal')">&times;</button>
+    </div>
+    <form id="editInterForm" method="POST" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">First Medicine *</label>
+          <input type="text" id="ei_a" name="medicine_a" class="form-control" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Second Medicine *</label>
+          <input type="text" id="ei_b" name="medicine_b" class="form-control" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Severity *</label>
+        <select id="ei_sev" name="severity" class="form-control" required>
+          <option value="Major">Major</option>
+          <option value="Moderate">Moderate</option>
+          <option value="Minor">Minor</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Explanation *</label>
+        <textarea id="ei_exp" name="explanation" class="form-control" rows="4" required></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Source *</label>
+        <input type="text" id="ei_src" name="source" class="form-control" required>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('editInterModal')">Cancel</button>
+        <button type="submit" class="btn btn-teal">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function openEditInterModal(inter) {
+  document.getElementById("editInterForm").action = "/admin/interactions/" + inter.id + "/edit";
+  document.getElementById("ei_a").value = inter.medicine_a || "";
+  document.getElementById("ei_b").value = inter.medicine_b || "";
+  document.getElementById("ei_sev").value = inter.severity || "Moderate";
+  document.getElementById("ei_exp").value = inter.explanation || "";
+  document.getElementById("ei_src").value = inter.source || "";
+  openModal("editInterModal");
+}
+</script>
+{% endblock %}
