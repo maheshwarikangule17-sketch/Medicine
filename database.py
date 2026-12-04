@@ -19,6 +19,35 @@ _PG_POOL = None
 _PG_POOL_URL = ""
 
 
+def _load_local_env():
+    """Load key=value pairs from a local .env file without overriding real env vars."""
+    if IS_VERCEL:
+        return
+    env_path = os.path.join(BASE_DIR, ".env")
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export ") :].strip()
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                if key:
+                    os.environ.setdefault(key, value)
+    except OSError:
+        pass
+
+
+_load_local_env()
+
+
 def get_database_url():
     """Return configured PostgreSQL/Supabase connection string, or empty string for SQLite."""
     raw_url = (
@@ -28,6 +57,11 @@ def get_database_url():
     ).strip()
     if not raw_url:
         return ""
+    if "[YOUR-DATABASE-PASSWORD]" in raw_url:
+        raise RuntimeError(
+            "DATABASE_URL still contains the placeholder '[YOUR-DATABASE-PASSWORD]'. "
+            "Replace it with your actual Supabase database password."
+        )
     if raw_url.startswith("postgres://"):
         raw_url = "postgresql://" + raw_url[len("postgres://") :]
     if (
