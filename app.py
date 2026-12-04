@@ -69,7 +69,15 @@ def _load_or_create_secret_key():
     return generated
 
 
-app = Flask(__name__)
+STATIC_FOLDER = os.path.join(BASE_DIR, "public", "static")
+TEMPLATE_FOLDER = os.path.join(BASE_DIR, "templates")
+
+app = Flask(
+    __name__,
+    template_folder=TEMPLATE_FOLDER,
+    static_folder=STATIC_FOLDER,
+    static_url_path="/static",
+)
 app.config["SECRET_KEY"] = _load_or_create_secret_key()
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
