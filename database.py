@@ -516,6 +516,7 @@ def seed_default_admin(conn):
     conn.commit()
 
     if generated_locally:
+        os.makedirs(DB_DIR, exist_ok=True)
         bootstrap_path = os.path.join(DB_DIR, ADMIN_BOOTSTRAP_FILE)
         with open(bootstrap_path, "w", encoding="utf-8") as fh:
             fh.write(
