@@ -73,15 +73,13 @@
       <span id="speechStatusBadge" class="badge badge-muted">Ready</span>
     </div>
 
-    <div class="form-group">
-      <label for="speechTextArea" class="form-label">Text to Read Aloud</label>
-      <textarea id="speechTextArea" class="form-control" rows="7" placeholder="Select an item on the left or type/paste text here to listen...">{{ preset_text }}</textarea>
-    </div>
-
-    <div class="grid-3" style="gap:12px;">
-      <div class="form-group">
-        <label for="languageSelect" class="form-label">Language (Output)</label>
-        <select id="languageSelect" class="form-control">
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <label for="languageSelect" class="form-label" style="margin:0;">Script Language Translator</label>
+        <span id="scriptLangBadge" class="badge badge-info">Showing: English</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="languageSelect" class="form-control" style="flex:1;min-width:190px;">
           <option value="en">English (en)</option>
           <option value="mr">Marathi — मराठी (mr)</option>
           <option value="hi">Hindi — हिंदी (hi)</option>
@@ -99,7 +97,19 @@
           <option value="ar">Arabic — العربية (ar)</option>
           <option value="ja">Japanese — 日本語 (ja)</option>
         </select>
+        <button type="button" id="translateNowBtn" class="btn btn-primary btn-sm">Translate Text</button>
+        <button type="button" class="btn btn-outline btn-sm quick-lang-btn" data-lang="en">English</button>
+        <button type="button" class="btn btn-outline btn-sm quick-lang-btn" data-lang="mr">मराठी</button>
+        <button type="button" class="btn btn-outline btn-sm quick-lang-btn" data-lang="hi">हिंदी</button>
       </div>
+    </div>
+
+    <div class="form-group">
+      <label for="speechTextArea" class="form-label">Text to Read Aloud (Editable Script)</label>
+      <textarea id="speechTextArea" class="form-control" rows="7" placeholder="Select an item on the left or type/paste text here to translate and listen...">{{ preset_text }}</textarea>
+    </div>
+
+    <div class="grid-2" style="gap:12px;">
       <div class="form-group">
         <label for="voiceSelect" class="form-label">Voice</label>
         <select id="voiceSelect" class="form-control"></select>
@@ -130,7 +140,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const textArea = document.getElementById("speechTextArea");
   const statusBadge = document.getElementById("speechStatusBadge");
+  const scriptLangBadge = document.getElementById("scriptLangBadge");
   const languageSelect = document.getElementById("languageSelect");
+  const translateNowBtn = document.getElementById("translateNowBtn");
+  const quickLangBtns = document.querySelectorAll(".quick-lang-btn");
   const voiceSelect = document.getElementById("voiceSelect");
   const rateRange = document.getElementById("rateRange");
   const rateValue = document.getElementById("rateValue");
@@ -268,6 +281,22 @@ document.addEventListener("DOMContentLoaded", function () {
     return outParts.join(" ").trim();
   }
 
+  function updateScriptLangBadge(langCode) {
+    if (!scriptLangBadge) return;
+    const opt = Array.from(languageSelect.options).find(o => o.value === langCode);
+    const label = opt ? opt.textContent : langCode.toUpperCase();
+    scriptLangBadge.textContent = "Showing: " + label;
+    quickLangBtns.forEach(btn => {
+      if (btn.dataset.lang === langCode) {
+        btn.classList.remove("btn-outline");
+        btn.classList.add("btn-teal");
+      } else {
+        btn.classList.remove("btn-teal");
+        btn.classList.add("btn-outline");
+      }
+    });
+  }
+
   async function translateToLanguage(targetLang) {
     const lang = baseLang(targetLang);
     const rawCurrent = (textArea.value || "").trim();
@@ -282,10 +311,15 @@ document.addEventListener("DOMContentLoaded", function () {
       textArea.value = sourceToTranslate;
       lastAutoText = sourceToTranslate;
       currentTextLang = "en";
+      updateScriptLangBadge("en");
       return;
     }
 
     setStatus("Translating...", "badge-info");
+    if (translateNowBtn) {
+      translateNowBtn.disabled = true;
+      translateNowBtn.textContent = "Translating...";
+    }
     let translatedText = "";
     try {
       const resp = await fetch("/voice-assistant/translate", {
@@ -321,6 +355,11 @@ document.addEventListener("DOMContentLoaded", function () {
       textArea.value = translatedText;
       lastAutoText = translatedText;
       currentTextLang = lang;
+      updateScriptLangBadge(lang);
+    }
+    if (translateNowBtn) {
+      translateNowBtn.disabled = false;
+      translateNowBtn.textContent = "Translate Text";
     }
     setStatus("Ready", "badge-muted");
   }
@@ -334,6 +373,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   populateVoices();
+  updateScriptLangBadge(languageSelect.value);
   if (synth && typeof synth.onvoiceschanged !== "undefined") {
     synth.onvoiceschanged = populateVoices;
   }
@@ -344,6 +384,30 @@ document.addEventListener("DOMContentLoaded", function () {
     const lang = languageSelect.value;
     syncVoiceToLanguage(lang);
     await translateToLanguage(lang);
+  });
+
+  if (translateNowBtn) {
+    translateNowBtn.addEventListener("click", async function () {
+      if (!textArea.value.trim()) {
+        alert("Please load a medicine script or enter text first to translate.");
+        return;
+      }
+      stopAllAudio();
+      const lang = languageSelect.value;
+      syncVoiceToLanguage(lang);
+      await translateToLanguage(lang);
+    });
+  }
+
+  quickLangBtns.forEach(btn => {
+    btn.addEventListener("click", async function () {
+      const lang = btn.dataset.lang || "en";
+      languageSelect.value = lang;
+      stopAllAudio();
+      userPickedVoiceManually = false;
+      syncVoiceToLanguage(lang);
+      await translateToLanguage(lang);
+    });
   });
 
   voiceSelect.addEventListener("change", async function () {
