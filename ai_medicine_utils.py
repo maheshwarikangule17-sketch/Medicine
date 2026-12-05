@@ -774,50 +774,60 @@ def translate_medicine_text(text, target_lang="en"):
         except Exception:
             pass
 
-    # 2. Keyless Google Translate endpoint
+    # 2. Keyless Google Translate endpoint (chunked so long texts never fail URL limits)
     if not translated:
-        try:
-            resp = requests.get(
-                "https://translate.googleapis.com/translate_a/single",
-                params={
-                    "client": "gtx",
-                    "sl": "auto",
-                    "tl": lang,
-                    "dt": "t",
-                    "q": clean_text[:3000],
-                },
-                timeout=6,
-            )
-            if resp.status_code == 200:
-                payload = resp.json()
-                if isinstance(payload, list) and payload and isinstance(payload[0], list):
-                    joined = "".join(
-                        seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]
-                    ).strip()
-                    if joined:
-                        translated = joined
-        except Exception:
-            pass
+        text_chunks = _chunk_text_for_tts(clean_text, max_chars=700)
+        translated_chunks = []
+        headers = {"User-Agent": "Mozilla/5.0"}
+        for chunk in text_chunks:
+            part_out = None
+            try:
+                resp = requests.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={
+                        "client": "gtx",
+                        "sl": "auto",
+                        "tl": lang,
+                        "dt": "t",
+                        "q": chunk,
+                    },
+                    headers=headers,
+                    timeout=6,
+                )
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                        joined = "".join(
+                            seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]
+                        ).strip()
+                        if joined:
+                            part_out = joined
+            except Exception:
+                pass
+            if not part_out and len(chunk) <= 450:
+                try:
+                    mm = requests.get(
+                        "https://api.mymemory.translated.net/get",
+                        params={"q": chunk, "langpair": f"en|{lang}"},
+                        timeout=5,
+                    )
+                    if mm.status_code == 200:
+                        out = ((mm.json().get("responseData") or {}).get("translatedText") or "").strip()
+                        if out and "MYMEMORY WARNING" not in out.upper():
+                            part_out = out
+                except Exception:
+                    pass
+            translated_chunks.append(part_out or chunk)
 
-    # 3. Keyless MyMemory fallback (for short texts <= 500 chars)
-    if not translated and len(clean_text) <= 500:
-        try:
-            resp = requests.get(
-                "https://api.mymemory.translated.net/get",
-                params={"q": clean_text, "langpair": f"en|{lang}"},
-                timeout=5,
-            )
-            if resp.status_code == 200:
-                out = ((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
-                if out:
-                    translated = out
-        except Exception:
-            pass
+        combined = " ".join(translated_chunks).strip()
+        if combined and combined != clean_text:
+            translated = combined
 
     result = translated or clean_text
-    if len(_TRANSLATION_CACHE) > 256:
-        _TRANSLATION_CACHE.clear()
-    _TRANSLATION_CACHE[cache_key] = result
+    if translated:
+        if len(_TRANSLATION_CACHE) > 256:
+            _TRANSLATION_CACHE.clear()
+        _TRANSLATION_CACHE[cache_key] = result
     return result
 
 
@@ -858,22 +868,31 @@ def synthesize_speech_audio(text, target_lang="en"):
 
     audio_parts = []
     headers = {"User-Agent": "Mozilla/5.0"}
-    for chunk in chunks[:15]:
-        try:
-            resp = requests.get(
-                "https://translate.google.com/translate_tts",
-                params={
-                    "ie": "UTF-8",
-                    "client": "tw-ob",
-                    "tl": lang,
-                    "q": chunk,
-                },
-                headers=headers,
-                timeout=6,
-            )
-            if resp.status_code == 200 and resp.content:
-                audio_parts.append(resp.content)
-        except Exception:
-            continue
+    endpoints = (
+        ("https://translate.google.com/translate_tts", "tw-ob"),
+        ("https://translate.googleapis.com/translate_tts", "gtx"),
+    )
+    for chunk in chunks[:18]:
+        chunk_bytes = b""
+        for base_url, client_id in endpoints:
+            try:
+                resp = requests.get(
+                    base_url,
+                    params={
+                        "ie": "UTF-8",
+                        "client": client_id,
+                        "tl": lang,
+                        "q": chunk,
+                    },
+                    headers=headers,
+                    timeout=6,
+                )
+                if resp.status_code == 200 and resp.content:
+                    chunk_bytes = resp.content
+                    break
+            except Exception:
+                continue
+        if chunk_bytes:
+            audio_parts.append(chunk_bytes)
 
     return b"".join(audio_parts)

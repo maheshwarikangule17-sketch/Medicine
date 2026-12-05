@@ -1548,7 +1548,14 @@ def voice_assistant_translate():
         return jsonify({"ok": True, "translated_text": "", "lang": lang})
 
     translated = translate_medicine_text(text, target_lang=lang)
-    return jsonify({"ok": True, "translated_text": translated, "lang": lang})
+    return jsonify(
+        {
+            "ok": True,
+            "translated_text": translated,
+            "lang": lang,
+            "translated": (lang == "en") or (translated.strip() != text.strip()),
+        }
+    )
 
 
 @app.route("/voice-assistant/tts", methods=["POST"])

@@ -148,7 +148,8 @@ document.addEventListener("DOMContentLoaded", function () {
   let currentAudioUrl = null;
   let englishSourceText = (textArea.value || "").trim();
   let lastAutoText = englishSourceText;
-  let currentLang = "en";
+  let currentTextLang = "en";
+  let userPickedVoiceManually = false;
 
   if (!hasSynth && typeof Audio === "undefined") {
     unsupportedAlert.style.display = "flex";
@@ -190,7 +191,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const cloudOpt = document.createElement("option");
     cloudOpt.value = "cloud";
-    cloudOpt.textContent = "Auto / Natural Cloud Voice (Supports All Languages)";
+    cloudOpt.textContent = "Auto / Natural Cloud Voice (Recommended for All Languages)";
     voiceSelect.appendChild(cloudOpt);
 
     voices.forEach((v, idx) => {
@@ -209,11 +210,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function syncVoiceToLanguage(langCode) {
     const target = baseLang(langCode).toLowerCase();
-    const matchIdx = voices.findIndex(v => baseLang(v.lang).toLowerCase() === target);
+    // Always use Cloud Voice by default for non-English languages so OS voice bugs never fall back to English
+    if (target !== "en") {
+      voiceSelect.value = "cloud";
+      return;
+    }
+    const matchIdx = voices.findIndex(v => baseLang(v.lang).toLowerCase() === "en" && v.default);
     if (matchIdx >= 0) {
       voiceSelect.value = String(matchIdx);
     } else {
-      voiceSelect.value = "cloud";
+      const anyEn = voices.findIndex(v => baseLang(v.lang).toLowerCase() === "en");
+      voiceSelect.value = anyEn >= 0 ? String(anyEn) : "cloud";
     }
   }
 
@@ -229,14 +236,44 @@ document.addEventListener("DOMContentLoaded", function () {
     languageSelect.value = code;
   }
 
+  async function browserDirectTranslate(sourceText, lang) {
+    // Direct browser fallback using Google Translate CORS endpoint if serverless IP is rate-limited
+    const sentences = sourceText.match(/[^.!?]+[.!?]*\s*/g) || [sourceText];
+    const chunks = [];
+    let cur = "";
+    sentences.forEach(s => {
+      if ((cur + s).length > 600) {
+        if (cur.trim()) chunks.push(cur.trim());
+        cur = s;
+      } else {
+        cur += s;
+      }
+    });
+    if (cur.trim()) chunks.push(cur.trim());
+
+    const outParts = [];
+    for (const chunk of chunks) {
+      const url =
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+        encodeURIComponent(lang) +
+        "&dt=t&q=" +
+        encodeURIComponent(chunk);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error("Direct translate failed");
+      const json = await r.json();
+      if (Array.isArray(json) && Array.isArray(json[0])) {
+        outParts.push(json[0].map(seg => (Array.isArray(seg) ? seg[0] : "")).join(""));
+      }
+    }
+    return outParts.join(" ").trim();
+  }
+
   async function translateToLanguage(targetLang) {
     const lang = baseLang(targetLang);
-    currentLang = lang;
     const rawCurrent = (textArea.value || "").trim();
     if (!rawCurrent) return;
 
-    // Keep track of original English source text when switching across languages
-    if (!englishSourceText || (rawCurrent !== lastAutoText && currentLang === "en")) {
+    if (!englishSourceText) {
       englishSourceText = rawCurrent;
     }
     const sourceToTranslate = englishSourceText || rawCurrent;
@@ -244,10 +281,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if (lang === "en") {
       textArea.value = sourceToTranslate;
       lastAutoText = sourceToTranslate;
+      currentTextLang = "en";
       return;
     }
 
     setStatus("Translating...", "badge-info");
+    let translatedText = "";
     try {
       const resp = await fetch("/voice-assistant/translate", {
         method: "POST",
@@ -257,21 +296,40 @@ document.addEventListener("DOMContentLoaded", function () {
         },
         body: JSON.stringify({ text: sourceToTranslate, lang: lang }),
       });
-      const data = await resp.json();
-      if (data && data.ok && data.translated_text) {
-        textArea.value = data.translated_text;
-        lastAutoText = data.translated_text;
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.ok && data.translated && data.translated_text) {
+          translatedText = data.translated_text.trim();
+        }
       }
-      setStatus("Ready", "badge-muted");
     } catch (_err) {
-      setStatus("Ready", "badge-muted");
+      // Will try direct browser fallback below
     }
+
+    if (!translatedText || translatedText === sourceToTranslate) {
+      try {
+        const direct = await browserDirectTranslate(sourceToTranslate, lang);
+        if (direct && direct !== sourceToTranslate) {
+          translatedText = direct;
+        }
+      } catch (_err2) {
+        // Ignore
+      }
+    }
+
+    if (translatedText) {
+      textArea.value = translatedText;
+      lastAutoText = translatedText;
+      currentTextLang = lang;
+    }
+    setStatus("Ready", "badge-muted");
   }
 
   textArea.addEventListener("input", function () {
     const val = textArea.value.trim();
     if (val !== lastAutoText) {
       englishSourceText = val;
+      currentTextLang = baseLang(languageSelect.value);
     }
   });
 
@@ -282,6 +340,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   languageSelect.addEventListener("change", async function () {
     stopAllAudio();
+    userPickedVoiceManually = false;
     const lang = languageSelect.value;
     syncVoiceToLanguage(lang);
     await translateToLanguage(lang);
@@ -290,7 +349,12 @@ document.addEventListener("DOMContentLoaded", function () {
   voiceSelect.addEventListener("change", async function () {
     stopAllAudio();
     const val = voiceSelect.value;
-    if (val !== "cloud" && val !== "" && voices[parseInt(val, 10)]) {
+    if (val === "cloud") {
+      userPickedVoiceManually = false;
+      return;
+    }
+    if (val !== "" && voices[parseInt(val, 10)]) {
+      userPickedVoiceManually = true;
       const chosen = voices[parseInt(val, 10)];
       const code = baseLang(chosen.lang);
       ensureLanguageOption(code, chosen.lang);
@@ -305,6 +369,25 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
+  function speakViaSynth(content, langCode, chosenVoice) {
+    if (!synth) {
+      setStatus("Voice Unavailable", "badge-danger");
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(content);
+    utterance.rate = parseFloat(rateRange.value) || 1.0;
+    utterance.lang = chosenVoice ? chosenVoice.lang : langCode;
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
+    }
+    utterance.onstart = () => setStatus("Speaking (" + langCode.toUpperCase() + ")", "badge-success");
+    utterance.onpause = () => setStatus("Paused", "badge-warning");
+    utterance.onresume = () => setStatus("Speaking (" + langCode.toUpperCase() + ")", "badge-success");
+    utterance.onend = () => setStatus("Finished", "badge-muted");
+    utterance.onerror = () => setStatus("Stopped", "badge-danger");
+    synth.speak(utterance);
+  }
+
   async function playCloudTts(content, langCode) {
     setStatus("Loading Voice...", "badge-info");
     try {
@@ -317,14 +400,19 @@ document.addEventListener("DOMContentLoaded", function () {
         body: JSON.stringify({ text: content, lang: langCode }),
       });
       if (!resp.ok) {
-        setStatus("Voice Unavailable", "badge-danger");
+        const fallbackVoice = voices.find(v => baseLang(v.lang).toLowerCase() === langCode.toLowerCase()) || null;
+        if (fallbackVoice) {
+          speakViaSynth(content, langCode, fallbackVoice);
+        } else {
+          setStatus("Voice Unavailable", "badge-danger");
+        }
         return;
       }
       const blob = await resp.blob();
       currentAudioUrl = URL.createObjectURL(blob);
       currentAudio = new Audio(currentAudioUrl);
       currentAudio.playbackRate = parseFloat(rateRange.value) || 1.0;
-      currentAudio.onplay = () => setStatus("Speaking", "badge-success");
+      currentAudio.onplay = () => setStatus("Speaking (" + langCode.toUpperCase() + ")", "badge-success");
       currentAudio.onpause = () => {
         if (currentAudio && !currentAudio.ended) setStatus("Paused", "badge-warning");
       };
@@ -356,7 +444,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     const selectedLang = baseLang(languageSelect.value);
-    if (selectedLang !== "en" && textArea.value.trim() !== lastAutoText) {
+    if (currentTextLang.toLowerCase() !== selectedLang.toLowerCase()) {
       await translateToLanguage(selectedLang);
     }
     const content = textArea.value.trim();
@@ -369,19 +457,11 @@ document.addEventListener("DOMContentLoaded", function () {
     const voiceMatchesLang =
       chosenVoice && baseLang(chosenVoice.lang).toLowerCase() === selectedLang.toLowerCase();
 
-    if (synth && voiceMatchesLang) {
-      const utterance = new SpeechSynthesisUtterance(content);
-      utterance.rate = parseFloat(rateRange.value) || 1.0;
-      utterance.voice = chosenVoice;
-      utterance.lang = chosenVoice.lang;
-      utterance.onstart = () => setStatus("Speaking", "badge-success");
-      utterance.onpause = () => setStatus("Paused", "badge-warning");
-      utterance.onresume = () => setStatus("Speaking", "badge-success");
-      utterance.onend = () => setStatus("Finished", "badge-muted");
-      utterance.onerror = () => {
-        playCloudTts(content, selectedLang);
-      };
-      synth.speak(utterance);
+    // Use Cloud TTS by default for non-English unless user explicitly chose a matching native voice
+    if (selectedLang.toLowerCase() !== "en" && (!userPickedVoiceManually || !voiceMatchesLang)) {
+      await playCloudTts(content, selectedLang);
+    } else if (synth && voiceMatchesLang) {
+      speakViaSynth(content, selectedLang, chosenVoice);
     } else {
       await playCloudTts(content, selectedLang);
     }
@@ -418,6 +498,7 @@ document.addEventListener("DOMContentLoaded", function () {
     textArea.value = "";
     englishSourceText = "";
     lastAutoText = "";
+    currentTextLang = "en";
     setStatus("Ready", "badge-muted");
   });
 
@@ -425,6 +506,7 @@ document.addEventListener("DOMContentLoaded", function () {
     stopAllAudio();
     englishSourceText = engText;
     lastAutoText = engText;
+    currentTextLang = "en";
     textArea.value = engText;
     if (baseLang(languageSelect.value) !== "en") {
       await translateToLanguage(languageSelect.value);
