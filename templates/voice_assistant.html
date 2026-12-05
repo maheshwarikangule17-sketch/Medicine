@@ -81,32 +81,26 @@
       <textarea id="speechTextArea" class="form-control" rows="7" placeholder="Select an item on the left or type/paste text here to translate and listen...">{{ preset_text }}</textarea>
     </div>
 
-    <div class="grid-2" style="gap:12px;">
-      <div class="form-group">
-        <label for="voiceSelect" class="form-label">Voice</label>
-        <select id="voiceSelect" class="form-control"></select>
-      </div>
-      <div class="form-group">
-        <label for="languageSelect" class="form-label">Speech Language</label>
-        <select id="languageSelect" class="form-control">
-          <option value="en">English (en)</option>
-          <option value="mr">Marathi — मराठी (mr)</option>
-          <option value="hi">Hindi — हिंदी (hi)</option>
-          <option value="gu">Gujarati — ગુજરાતી (gu)</option>
-          <option value="ta">Tamil — தமிழ் (ta)</option>
-          <option value="te">Telugu — తెలుగు (te)</option>
-          <option value="kn">Kannada — ಕನ್ನಡ (kn)</option>
-          <option value="ml">Malayalam — മലയാളം (ml)</option>
-          <option value="bn">Bengali — বাংলা (bn)</option>
-          <option value="pa">Punjabi — ਪੰਜਾਬੀ (pa)</option>
-          <option value="ur">Urdu — اردو (ur)</option>
-          <option value="es">Spanish — Español (es)</option>
-          <option value="fr">French — Français (fr)</option>
-          <option value="de">German — Deutsch (de)</option>
-          <option value="ar">Arabic — العربية (ar)</option>
-          <option value="ja">Japanese — 日本語 (ja)</option>
-        </select>
-      </div>
+    <div class="form-group">
+      <label for="languageSelect" class="form-label">Speech Language</label>
+      <select id="languageSelect" class="form-control">
+        <option value="en">English (en)</option>
+        <option value="mr">Marathi — मराठी (mr)</option>
+        <option value="hi">Hindi — हिंदी (hi)</option>
+        <option value="gu">Gujarati — ગુજરાતી (gu)</option>
+        <option value="ta">Tamil — தமிழ் (ta)</option>
+        <option value="te">Telugu — తెలుగు (te)</option>
+        <option value="kn">Kannada — ಕನ್ನಡ (kn)</option>
+        <option value="ml">Malayalam — മലയാളം (ml)</option>
+        <option value="bn">Bengali — বাংলা (bn)</option>
+        <option value="pa">Punjabi — ਪੰਜਾਬੀ (pa)</option>
+        <option value="ur">Urdu — اردو (ur)</option>
+        <option value="es">Spanish — Español (es)</option>
+        <option value="fr">French — Français (fr)</option>
+        <option value="de">German — Deutsch (de)</option>
+        <option value="ar">Arabic — العربية (ar)</option>
+        <option value="ja">Japanese — 日本語 (ja)</option>
+      </select>
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
@@ -131,7 +125,6 @@ document.addEventListener("DOMContentLoaded", function () {
   const statusBadge = document.getElementById("speechStatusBadge");
   const scriptLangBadge = document.getElementById("scriptLangBadge");
   const languageSelect = document.getElementById("languageSelect");
-  const voiceSelect = document.getElementById("voiceSelect");
 
   const playBtn = document.getElementById("playSpeechBtn");
   const pauseBtn = document.getElementById("pauseSpeechBtn");
@@ -147,7 +140,6 @@ document.addEventListener("DOMContentLoaded", function () {
   let englishSourceText = (textArea.value || "").trim();
   let lastAutoText = englishSourceText;
   let currentTextLang = "en";
-  let userPickedVoiceManually = false;
 
   if (!hasSynth && typeof Audio === "undefined") {
     unsupportedAlert.style.display = "flex";
@@ -184,54 +176,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function populateVoices() {
     voices = synth ? (synth.getVoices() || []) : [];
-    const prevVal = voiceSelect.value;
-    voiceSelect.innerHTML = "";
-
-    const cloudOpt = document.createElement("option");
-    cloudOpt.value = "cloud";
-    cloudOpt.textContent = "Auto / Natural Cloud Voice (Recommended for All Languages)";
-    voiceSelect.appendChild(cloudOpt);
-
-    voices.forEach((v, idx) => {
-      const opt = document.createElement("option");
-      opt.value = String(idx);
-      opt.textContent = v.name + " (" + v.lang + ")";
-      voiceSelect.appendChild(opt);
-    });
-
-    if (prevVal && Array.from(voiceSelect.options).some(o => o.value === prevVal)) {
-      voiceSelect.value = prevVal;
-    } else {
-      syncVoiceToLanguage(languageSelect.value);
-    }
-  }
-
-  function syncVoiceToLanguage(langCode) {
-    const target = baseLang(langCode).toLowerCase();
-    // Always use Cloud Voice by default for non-English languages so OS voice bugs never fall back to English
-    if (target !== "en") {
-      voiceSelect.value = "cloud";
-      return;
-    }
-    const matchIdx = voices.findIndex(v => baseLang(v.lang).toLowerCase() === "en" && v.default);
-    if (matchIdx >= 0) {
-      voiceSelect.value = String(matchIdx);
-    } else {
-      const anyEn = voices.findIndex(v => baseLang(v.lang).toLowerCase() === "en");
-      voiceSelect.value = anyEn >= 0 ? String(anyEn) : "cloud";
-    }
-  }
-
-  function ensureLanguageOption(langCode, labelHint) {
-    const code = baseLang(langCode);
-    const exists = Array.from(languageSelect.options).some(o => o.value === code);
-    if (!exists) {
-      const opt = document.createElement("option");
-      opt.value = code;
-      opt.textContent = labelHint ? `${labelHint} (${code})` : code.toUpperCase();
-      languageSelect.appendChild(opt);
-    }
-    languageSelect.value = code;
   }
 
   async function browserDirectTranslate(sourceText, lang) {
@@ -348,26 +292,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   languageSelect.addEventListener("change", async function () {
     stopAllAudio();
-    userPickedVoiceManually = false;
     const lang = languageSelect.value;
-    syncVoiceToLanguage(lang);
     await translateToLanguage(lang);
-  });
-
-  voiceSelect.addEventListener("change", async function () {
-    stopAllAudio();
-    const val = voiceSelect.value;
-    if (val === "cloud") {
-      userPickedVoiceManually = false;
-      return;
-    }
-    if (val !== "" && voices[parseInt(val, 10)]) {
-      userPickedVoiceManually = true;
-      const chosen = voices[parseInt(val, 10)];
-      const code = baseLang(chosen.lang);
-      ensureLanguageOption(code, chosen.lang);
-      await translateToLanguage(code);
-    }
   });
 
   function speakViaSynth(content, langCode, chosenVoice) {
@@ -452,20 +378,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
     stopAllAudio();
 
-    const voiceVal = voiceSelect.value;
-    const chosenVoice =
-      voiceVal !== "cloud" && voiceVal !== "" ? voices[parseInt(voiceVal, 10)] : null;
-    const voiceMatchesLang =
-      chosenVoice && baseLang(chosenVoice.lang).toLowerCase() === selectedLang.toLowerCase();
-
-    // Use Cloud TTS by default for non-English unless user explicitly chose a matching native voice
-    if (selectedLang.toLowerCase() !== "en" && (!userPickedVoiceManually || !voiceMatchesLang)) {
-      await playCloudTts(content, selectedLang);
-    } else if (synth && voiceMatchesLang) {
-      speakViaSynth(content, selectedLang, chosenVoice);
-    } else {
-      await playCloudTts(content, selectedLang);
+    if (selectedLang.toLowerCase() === "en" && synth) {
+      const enVoice =
+        voices.find(v => baseLang(v.lang).toLowerCase() === "en" && v.default) ||
+        voices.find(v => baseLang(v.lang).toLowerCase() === "en") ||
+        null;
+      if (enVoice) {
+        speakViaSynth(content, selectedLang, enVoice);
+        return;
+      }
     }
+    await playCloudTts(content, selectedLang);
   });
 
   pauseBtn.addEventListener("click", function () {
