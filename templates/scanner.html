@@ -16,6 +16,46 @@
   </div>
 </div>
 
+<div id="medicineSummaryCard" class="card" style="margin-bottom:20px;border-left:4px solid #0d9488;{% if not medicine_summary %}display:none;{% endif %}">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+    <div>
+      <h3 id="summaryMedTitle" class="card-title" style="margin:0;">
+        {% if medicine_summary %}{{ medicine_summary.medicine_name }} — Simple Medicine Info{% else %}Simple Medicine Info{% endif %}
+      </h3>
+      <div id="summaryActiveIngredient" style="font-size:0.86rem;color:#0f766e;margin-top:4px;font-weight:600;">
+        {% if medicine_summary %}{{ medicine_summary.active_ingredient }}{% endif %}
+      </div>
+    </div>
+    <span id="summarySourceBadge" class="badge badge-info">
+      {% if medicine_summary %}{{ medicine_summary.powered_by }}{% endif %}
+    </span>
+  </div>
+
+  <div class="grid-3" style="margin-top:8px;">
+    <div style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;">
+      <div style="font-size:0.78rem;font-weight:700;color:#0f2942;text-transform:uppercase;margin-bottom:4px;">Used For</div>
+      <div id="summaryUses" style="font-size:0.88rem;color:#334155;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.common_uses }}{% endif %}
+      </div>
+    </div>
+    <div style="background:#fff7ed;padding:12px;border-radius:8px;border:1px solid #fed7aa;">
+      <div style="font-size:0.78rem;font-weight:700;color:#9a3412;text-transform:uppercase;margin-bottom:4px;">Important Safety Tips</div>
+      <div id="summaryWarnings" style="font-size:0.88rem;color:#7c2d12;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.safety_warnings }}{% endif %}
+      </div>
+    </div>
+    <div style="background:#f0fdfa;padding:12px;border-radius:8px;border:1px solid #ccfbf1;">
+      <div style="font-size:0.78rem;font-weight:700;color:#115e59;text-transform:uppercase;margin-bottom:4px;">Storage &amp; Reference</div>
+      <div id="summaryStorage" style="font-size:0.88rem;color:#134e4a;line-height:1.45;">
+        {% if medicine_summary %}{{ medicine_summary.storage_guidance }}{% endif %}
+      </div>
+      <div id="summarySourceRef" style="font-size:0.75rem;color:#475569;margin-top:6px;">
+        {% if medicine_summary %}Source: {{ medicine_summary.source }}{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="grid-2">
   <div class="card">
     <div class="card-header">
@@ -150,46 +190,6 @@
     </form>
   </div>
 </div>
-
-<div id="medicineSummaryCard" class="card" style="margin-top:20px;border-left:4px solid #0d9488;{% if not medicine_summary %}display:none;{% endif %}">
-  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-    <div>
-      <h3 id="summaryMedTitle" class="card-title" style="margin:0;">
-        {% if medicine_summary %}{{ medicine_summary.medicine_name }} — Quick Medicine Information{% else %}Quick Medicine Information{% endif %}
-      </h3>
-      <div id="summaryActiveIngredient" style="font-size:0.84rem;color:#0f766e;margin-top:4px;font-weight:600;">
-        {% if medicine_summary %}{{ medicine_summary.active_ingredient }}{% endif %}
-      </div>
-    </div>
-    <span id="summarySourceBadge" class="badge badge-info">
-      {% if medicine_summary %}{{ medicine_summary.powered_by }}{% endif %}
-    </span>
-  </div>
-
-  <div class="grid-3" style="margin-top:8px;">
-    <div style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;">
-      <div style="font-size:0.78rem;font-weight:700;color:#0f2942;text-transform:uppercase;margin-bottom:4px;">Common Uses</div>
-      <div id="summaryUses" style="font-size:0.86rem;color:#334155;line-height:1.45;">
-        {% if medicine_summary %}{{ medicine_summary.common_uses }}{% endif %}
-      </div>
-    </div>
-    <div style="background:#fff7ed;padding:12px;border-radius:8px;border:1px solid #fed7aa;">
-      <div style="font-size:0.78rem;font-weight:700;color:#9a3412;text-transform:uppercase;margin-bottom:4px;">Key Safety Warnings</div>
-      <div id="summaryWarnings" style="font-size:0.86rem;color:#7c2d12;line-height:1.45;">
-        {% if medicine_summary %}{{ medicine_summary.safety_warnings }}{% endif %}
-      </div>
-    </div>
-    <div style="background:#f0fdfa;padding:12px;border-radius:8px;border:1px solid #ccfbf1;">
-      <div style="font-size:0.78rem;font-weight:700;color:#115e59;text-transform:uppercase;margin-bottom:4px;">Storage &amp; Source</div>
-      <div id="summaryStorage" style="font-size:0.86rem;color:#134e4a;line-height:1.45;">
-        {% if medicine_summary %}{{ medicine_summary.storage_guidance }}{% endif %}
-      </div>
-      <div id="summarySourceRef" style="font-size:0.75rem;color:#475569;margin-top:6px;">
-        {% if medicine_summary %}Source: {{ medicine_summary.source }}{% endif %}
-      </div>
-    </div>
-  </div>
-</div>
 {% endblock %}
 
 {% block scripts %}
@@ -250,8 +250,23 @@ document.addEventListener("DOMContentLoaded", function () {
         off.width = targetW;
         off.height = targetH;
         const ctx = off.getContext("2d");
-        ctx.filter = "grayscale(1) contrast(1.4)";
         ctx.drawImage(img, 0, 0, targetW, targetH);
+        try {
+          const imgData = ctx.getImageData(0, 0, targetW, targetH);
+          const data = imgData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            let contrasted = (gray - 128) * 1.55 + 128;
+            if (contrasted < 0) contrasted = 0;
+            if (contrasted > 255) contrasted = 255;
+            data[i] = contrasted;
+            data[i + 1] = contrasted;
+            data[i + 2] = contrasted;
+          }
+          ctx.putImageData(imgData, 0, 0);
+        } catch (_e) {
+          // Ignore pixel manipulation failures on restricted canvases
+        }
         resolve(off);
       };
       img.onerror = function () {

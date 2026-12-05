@@ -216,7 +216,12 @@ def parse_ocr_fields(raw_text, known_medicines=None):
                 break
 
     if not fields["medicine_name"]:
-        from ai_medicine_utils import COMMON_BRAND_ALIASES, COMMON_MEDICINE_REFERENCE
+        import difflib
+        from ai_medicine_utils import (
+            ALL_KNOWN_KEYWORDS,
+            COMMON_BRAND_ALIASES,
+            COMMON_MEDICINE_REFERENCE,
+        )
 
         for alias, generic_val in COMMON_BRAND_ALIASES.items():
             if re.search(rf"\b{re.escape(alias)}\b", text_lower):
@@ -232,6 +237,15 @@ def parse_ocr_fields(raw_text, known_medicines=None):
                     break
 
         if not fields["medicine_name"]:
+            for word in re.findall(r"[A-Za-z0-9]{5,18}", text_lower):
+                close = difflib.get_close_matches(word, ALL_KNOWN_KEYWORDS, n=1, cutoff=0.80)
+                if close:
+                    hit = close[0]
+                    fields["medicine_name"] = hit.title()
+                    fields["generic_name"] = COMMON_BRAND_ALIASES.get(hit, hit).title()
+                    break
+
+        if not fields["medicine_name"]:
             suffix_match = re.search(
                 r"\b([A-Za-z]{4,}(?:mycin|cillin|prazole|statin|sartan|olol|dipine|floxacin|cetam|fenac|conazole|tidine|zolam|zepam|gliptin|formin|iramine|tadine|phylline))\b",
                 raw_text,
@@ -241,6 +255,20 @@ def parse_ocr_fields(raw_text, known_medicines=None):
                 candidate = suffix_match.group(1).strip().title()
                 fields["medicine_name"] = candidate
                 fields["generic_name"] = candidate
+
+        if not fields["medicine_name"]:
+            dosage_line = re.search(
+                r"\b([A-Za-z][A-Za-z\-]{3,20})\s+(?:\d+\s*(?:MG|MCG|ML|G)\b|TABLETS?\b|CAPSULES?\b|SYRUP\b|I\.?P\.?\b|B\.?P\.?\b|U\.?S\.?P\.?\b)",
+                raw_text,
+                re.IGNORECASE,
+            )
+            if dosage_line:
+                cand = dosage_line.group(1).strip()
+                if cand.upper() not in {
+                    "BATCH", "EXPIRY", "DATE", "STORE", "KEEP", "DOSE",
+                    "EACH", "FILM", "COATED", "CONTAINS", "INDIA", "MADE",
+                }:
+                    fields["medicine_name"] = cand.title()
 
     if not fields["medicine_name"]:
         notes.append(
