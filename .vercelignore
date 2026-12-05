@@ -6,5 +6,6 @@ database
 uploads
 .env
 PROJECT_REPORT*
+PROJECT_SYNOPSIS*
 *.pptx
 README.md
