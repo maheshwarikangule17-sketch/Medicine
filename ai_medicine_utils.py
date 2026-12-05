@@ -709,3 +709,171 @@ def analyze_with_gemini(image_path=None, ocr_text="", medicine_name_hint=""):
         }
     except Exception:
         return None
+
+
+_TRANSLATION_CACHE = {}
+
+
+def normalize_lang_code(lang_code):
+    """Normalize browser/select language tags like 'mr-IN' or 'hi_IN' to TTS/translate codes."""
+    raw = (lang_code or "en").strip().replace("_", "-")
+    if not raw:
+        return "en"
+    lower = raw.lower()
+    if lower in ("zh-cn", "zh-hans"):
+        return "zh-CN"
+    if lower in ("zh-tw", "zh-hant"):
+        return "zh-TW"
+    base = re.split(r"[-]", lower)[0]
+    if not re.match(r"^[a-z]{2,3}$", base):
+        return "en"
+    return base
+
+
+def translate_medicine_text(text, target_lang="en"):
+    """Translate medicine explanation text cleanly into target_lang (e.g., 'mr', 'hi', 'es')."""
+    clean_text = (text or "").strip()
+    if not clean_text:
+        return ""
+    lang = normalize_lang_code(target_lang)
+    if lang == "en":
+        return clean_text
+
+    cache_key = (lang, clean_text)
+    if cache_key in _TRANSLATION_CACHE:
+        return _TRANSLATION_CACHE[cache_key]
+
+    translated = None
+
+    # 1. Optional Gemini translation if GEMINI_API_KEY is configured
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+            prompt = (
+                f"Translate the following medicine information accurately into simple language code '{lang}'. "
+                "Keep medicine brand names, generic names, numbers, and dates clear. Return ONLY the translated text.\n\n"
+                f"{clean_text[:3000]}"
+            )
+            resp = requests.post(
+                url,
+                params={"key": api_key},
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                cands = resp.json().get("candidates") or []
+                if cands:
+                    out = (
+                        ((cands[0].get("content") or {}).get("parts") or [{}])[0]
+                        .get("text", "")
+                        .strip()
+                    )
+                    if out:
+                        translated = out
+        except Exception:
+            pass
+
+    # 2. Keyless Google Translate endpoint
+    if not translated:
+        try:
+            resp = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={
+                    "client": "gtx",
+                    "sl": "auto",
+                    "tl": lang,
+                    "dt": "t",
+                    "q": clean_text[:3000],
+                },
+                timeout=6,
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                if isinstance(payload, list) and payload and isinstance(payload[0], list):
+                    joined = "".join(
+                        seg[0] for seg in payload[0] if isinstance(seg, list) and seg and seg[0]
+                    ).strip()
+                    if joined:
+                        translated = joined
+        except Exception:
+            pass
+
+    # 3. Keyless MyMemory fallback (for short texts <= 500 chars)
+    if not translated and len(clean_text) <= 500:
+        try:
+            resp = requests.get(
+                "https://api.mymemory.translated.net/get",
+                params={"q": clean_text, "langpair": f"en|{lang}"},
+                timeout=5,
+            )
+            if resp.status_code == 200:
+                out = ((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
+                if out:
+                    translated = out
+        except Exception:
+            pass
+
+    result = translated or clean_text
+    if len(_TRANSLATION_CACHE) > 256:
+        _TRANSLATION_CACHE.clear()
+    _TRANSLATION_CACHE[cache_key] = result
+    return result
+
+
+def _chunk_text_for_tts(text, max_chars=170):
+    clean = re.sub(r"\s+", " ", (text or "")).strip()
+    if not clean:
+        return []
+    sentences = re.split(r"(?<=[.!?।])\s+", clean)
+    chunks = []
+    current = ""
+    for sent in sentences:
+        if len(sent) > max_chars:
+            words = sent.split(" ")
+            for w in words:
+                if len(current) + len(w) + 1 > max_chars:
+                    if current:
+                        chunks.append(current.strip())
+                    current = w
+                else:
+                    current = f"{current} {w}".strip()
+        elif len(current) + len(sent) + 1 > max_chars:
+            if current:
+                chunks.append(current.strip())
+            current = sent
+        else:
+            current = f"{current} {sent}".strip()
+    if current:
+        chunks.append(current.strip())
+    return chunks
+
+
+def synthesize_speech_audio(text, target_lang="en"):
+    """Fetch MP3 speech bytes in target_lang as a reliable fallback when browser TTS lacks a voice."""
+    lang = normalize_lang_code(target_lang)
+    chunks = _chunk_text_for_tts(text, max_chars=170)
+    if not chunks:
+        return b""
+
+    audio_parts = []
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for chunk in chunks[:15]:
+        try:
+            resp = requests.get(
+                "https://translate.google.com/translate_tts",
+                params={
+                    "ie": "UTF-8",
+                    "client": "tw-ob",
+                    "tl": lang,
+                    "q": chunk,
+                },
+                headers=headers,
+                timeout=6,
+            )
+            if resp.status_code == 200 and resp.content:
+                audio_parts.append(resp.content)
+        except Exception:
+            continue
+
+    return b"".join(audio_parts)

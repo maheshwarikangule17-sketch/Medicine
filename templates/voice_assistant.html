@@ -78,7 +78,28 @@
       <textarea id="speechTextArea" class="form-control" rows="7" placeholder="Select an item on the left or type/paste text here to listen...">{{ preset_text }}</textarea>
     </div>
 
-    <div class="grid-2">
+    <div class="grid-3" style="gap:12px;">
+      <div class="form-group">
+        <label for="languageSelect" class="form-label">Language (Output)</label>
+        <select id="languageSelect" class="form-control">
+          <option value="en">English (en)</option>
+          <option value="mr">Marathi — मराठी (mr)</option>
+          <option value="hi">Hindi — हिंदी (hi)</option>
+          <option value="gu">Gujarati — ગુજરાતી (gu)</option>
+          <option value="ta">Tamil — தமிழ் (ta)</option>
+          <option value="te">Telugu — తెలుగు (te)</option>
+          <option value="kn">Kannada — ಕನ್ನಡ (kn)</option>
+          <option value="ml">Malayalam — മലയാളം (ml)</option>
+          <option value="bn">Bengali — বাংলা (bn)</option>
+          <option value="pa">Punjabi — ਪੰਜਾਬੀ (pa)</option>
+          <option value="ur">Urdu — اردو (ur)</option>
+          <option value="es">Spanish — Español (es)</option>
+          <option value="fr">French — Français (fr)</option>
+          <option value="de">German — Deutsch (de)</option>
+          <option value="ar">Arabic — العربية (ar)</option>
+          <option value="ja">Japanese — 日本語 (ja)</option>
+        </select>
+      </div>
       <div class="form-group">
         <label for="voiceSelect" class="form-label">Voice</label>
         <select id="voiceSelect" class="form-control"></select>
@@ -105,9 +126,11 @@ document.addEventListener("DOMContentLoaded", function () {
   const medicinesData = {{ medicines|tojson }};
   const scansData = {{ scans|tojson }};
   const interactionsData = {{ interactions|tojson }};
+  const csrfToken = "{{ csrf_token() }}";
 
   const textArea = document.getElementById("speechTextArea");
   const statusBadge = document.getElementById("speechStatusBadge");
+  const languageSelect = document.getElementById("languageSelect");
   const voiceSelect = document.getElementById("voiceSelect");
   const rateRange = document.getElementById("rateRange");
   const rateValue = document.getElementById("rateValue");
@@ -118,83 +141,264 @@ document.addEventListener("DOMContentLoaded", function () {
   const clearBtn = document.getElementById("clearSpeechBtn");
 
   const unsupportedAlert = document.getElementById("speechUnsupportedAlert");
+  const hasSynth = "speechSynthesis" in window;
+  const synth = hasSynth ? window.speechSynthesis : null;
+  let voices = [];
+  let currentAudio = null;
+  let currentAudioUrl = null;
+  let englishSourceText = (textArea.value || "").trim();
+  let lastAutoText = englishSourceText;
+  let currentLang = "en";
 
-  if (!("speechSynthesis" in window)) {
+  if (!hasSynth && typeof Audio === "undefined") {
     unsupportedAlert.style.display = "flex";
     [playBtn, pauseBtn, stopBtn].forEach(b => b.disabled = true);
     return;
   }
 
-  const synth = window.speechSynthesis;
-  let voices = [];
-
-  function populateVoices() {
-    voices = synth.getVoices() || [];
-    voiceSelect.innerHTML = "";
-    if (!voices.length) {
-      const opt = document.createElement("option");
-      opt.textContent = "Default System Voice";
-      opt.value = "";
-      voiceSelect.appendChild(opt);
-      return;
-    }
-    voices.forEach((v, idx) => {
-      const opt = document.createElement("option");
-      opt.value = idx;
-      opt.textContent = v.name + " (" + v.lang + ")";
-      if (v.lang.startsWith("en") && v.default) {
-        opt.selected = true;
-      }
-      voiceSelect.appendChild(opt);
-    });
+  function baseLang(tag) {
+    const raw = (tag || "en").trim().toLowerCase().replace("_", "-");
+    if (raw.startsWith("zh-cn") || raw.startsWith("zh-hans")) return "zh-CN";
+    if (raw.startsWith("zh-tw") || raw.startsWith("zh-hant")) return "zh-TW";
+    return raw.split("-")[0] || "en";
   }
-
-  populateVoices();
-  if (typeof synth.onvoiceschanged !== "undefined") {
-    synth.onvoiceschanged = populateVoices;
-  }
-
-  rateRange.addEventListener("input", function () {
-    rateValue.textContent = Number(rateRange.value).toFixed(1);
-  });
 
   function setStatus(label, cls) {
     statusBadge.textContent = label;
     statusBadge.className = "badge " + cls;
   }
 
-  playBtn.addEventListener("click", function () {
-    const content = textArea.value.trim();
-    if (!content) {
+  function stopAllAudio() {
+    if (synth) synth.cancel();
+    if (currentAudio) {
+      try {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+      } catch (_e) {}
+      currentAudio = null;
+    }
+    if (currentAudioUrl) {
+      URL.revokeObjectURL(currentAudioUrl);
+      currentAudioUrl = null;
+    }
+  }
+
+  function populateVoices() {
+    voices = synth ? (synth.getVoices() || []) : [];
+    const prevVal = voiceSelect.value;
+    voiceSelect.innerHTML = "";
+
+    const cloudOpt = document.createElement("option");
+    cloudOpt.value = "cloud";
+    cloudOpt.textContent = "Auto / Natural Cloud Voice (Supports All Languages)";
+    voiceSelect.appendChild(cloudOpt);
+
+    voices.forEach((v, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = v.name + " (" + v.lang + ")";
+      voiceSelect.appendChild(opt);
+    });
+
+    if (prevVal && Array.from(voiceSelect.options).some(o => o.value === prevVal)) {
+      voiceSelect.value = prevVal;
+    } else {
+      syncVoiceToLanguage(languageSelect.value);
+    }
+  }
+
+  function syncVoiceToLanguage(langCode) {
+    const target = baseLang(langCode).toLowerCase();
+    const matchIdx = voices.findIndex(v => baseLang(v.lang).toLowerCase() === target);
+    if (matchIdx >= 0) {
+      voiceSelect.value = String(matchIdx);
+    } else {
+      voiceSelect.value = "cloud";
+    }
+  }
+
+  function ensureLanguageOption(langCode, labelHint) {
+    const code = baseLang(langCode);
+    const exists = Array.from(languageSelect.options).some(o => o.value === code);
+    if (!exists) {
+      const opt = document.createElement("option");
+      opt.value = code;
+      opt.textContent = labelHint ? `${labelHint} (${code})` : code.toUpperCase();
+      languageSelect.appendChild(opt);
+    }
+    languageSelect.value = code;
+  }
+
+  async function translateToLanguage(targetLang) {
+    const lang = baseLang(targetLang);
+    currentLang = lang;
+    const rawCurrent = (textArea.value || "").trim();
+    if (!rawCurrent) return;
+
+    // Keep track of original English source text when switching across languages
+    if (!englishSourceText || (rawCurrent !== lastAutoText && currentLang === "en")) {
+      englishSourceText = rawCurrent;
+    }
+    const sourceToTranslate = englishSourceText || rawCurrent;
+
+    if (lang === "en") {
+      textArea.value = sourceToTranslate;
+      lastAutoText = sourceToTranslate;
+      return;
+    }
+
+    setStatus("Translating...", "badge-info");
+    try {
+      const resp = await fetch("/voice-assistant/translate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken,
+        },
+        body: JSON.stringify({ text: sourceToTranslate, lang: lang }),
+      });
+      const data = await resp.json();
+      if (data && data.ok && data.translated_text) {
+        textArea.value = data.translated_text;
+        lastAutoText = data.translated_text;
+      }
+      setStatus("Ready", "badge-muted");
+    } catch (_err) {
+      setStatus("Ready", "badge-muted");
+    }
+  }
+
+  textArea.addEventListener("input", function () {
+    const val = textArea.value.trim();
+    if (val !== lastAutoText) {
+      englishSourceText = val;
+    }
+  });
+
+  populateVoices();
+  if (synth && typeof synth.onvoiceschanged !== "undefined") {
+    synth.onvoiceschanged = populateVoices;
+  }
+
+  languageSelect.addEventListener("change", async function () {
+    stopAllAudio();
+    const lang = languageSelect.value;
+    syncVoiceToLanguage(lang);
+    await translateToLanguage(lang);
+  });
+
+  voiceSelect.addEventListener("change", async function () {
+    stopAllAudio();
+    const val = voiceSelect.value;
+    if (val !== "cloud" && val !== "" && voices[parseInt(val, 10)]) {
+      const chosen = voices[parseInt(val, 10)];
+      const code = baseLang(chosen.lang);
+      ensureLanguageOption(code, chosen.lang);
+      await translateToLanguage(code);
+    }
+  });
+
+  rateRange.addEventListener("input", function () {
+    rateValue.textContent = Number(rateRange.value).toFixed(1);
+    if (currentAudio) {
+      currentAudio.playbackRate = parseFloat(rateRange.value) || 1.0;
+    }
+  });
+
+  async function playCloudTts(content, langCode) {
+    setStatus("Loading Voice...", "badge-info");
+    try {
+      const resp = await fetch("/voice-assistant/tts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken,
+        },
+        body: JSON.stringify({ text: content, lang: langCode }),
+      });
+      if (!resp.ok) {
+        setStatus("Voice Unavailable", "badge-danger");
+        return;
+      }
+      const blob = await resp.blob();
+      currentAudioUrl = URL.createObjectURL(blob);
+      currentAudio = new Audio(currentAudioUrl);
+      currentAudio.playbackRate = parseFloat(rateRange.value) || 1.0;
+      currentAudio.onplay = () => setStatus("Speaking", "badge-success");
+      currentAudio.onpause = () => {
+        if (currentAudio && !currentAudio.ended) setStatus("Paused", "badge-warning");
+      };
+      currentAudio.onended = () => setStatus("Finished", "badge-muted");
+      currentAudio.onerror = () => setStatus("Stopped", "badge-danger");
+      await currentAudio.play();
+    } catch (_err) {
+      setStatus("Stopped", "badge-danger");
+    }
+  }
+
+  playBtn.addEventListener("click", async function () {
+    const contentRaw = textArea.value.trim();
+    if (!contentRaw) {
       alert("Please select an item or enter text to read aloud.");
       return;
     }
 
-    if (synth.paused) {
+    if (currentAudio && currentAudio.paused && !currentAudio.ended) {
+      await currentAudio.play();
+      setStatus("Speaking", "badge-success");
+      return;
+    }
+
+    if (synth && synth.paused) {
       synth.resume();
       setStatus("Speaking", "badge-success");
       return;
     }
 
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(content);
-    utterance.rate = parseFloat(rateRange.value) || 1.0;
-
-    if (voiceSelect.value !== "" && voices[parseInt(voiceSelect.value, 10)]) {
-      utterance.voice = voices[parseInt(voiceSelect.value, 10)];
+    const selectedLang = baseLang(languageSelect.value);
+    if (selectedLang !== "en" && textArea.value.trim() !== lastAutoText) {
+      await translateToLanguage(selectedLang);
     }
+    const content = textArea.value.trim();
 
-    utterance.onstart = () => setStatus("Speaking", "badge-success");
-    utterance.onpause = () => setStatus("Paused", "badge-warning");
-    utterance.onresume = () => setStatus("Speaking", "badge-success");
-    utterance.onend = () => setStatus("Finished", "badge-muted");
-    utterance.onerror = () => setStatus("Stopped", "badge-danger");
+    stopAllAudio();
 
-    synth.speak(utterance);
+    const voiceVal = voiceSelect.value;
+    const chosenVoice =
+      voiceVal !== "cloud" && voiceVal !== "" ? voices[parseInt(voiceVal, 10)] : null;
+    const voiceMatchesLang =
+      chosenVoice && baseLang(chosenVoice.lang).toLowerCase() === selectedLang.toLowerCase();
+
+    if (synth && voiceMatchesLang) {
+      const utterance = new SpeechSynthesisUtterance(content);
+      utterance.rate = parseFloat(rateRange.value) || 1.0;
+      utterance.voice = chosenVoice;
+      utterance.lang = chosenVoice.lang;
+      utterance.onstart = () => setStatus("Speaking", "badge-success");
+      utterance.onpause = () => setStatus("Paused", "badge-warning");
+      utterance.onresume = () => setStatus("Speaking", "badge-success");
+      utterance.onend = () => setStatus("Finished", "badge-muted");
+      utterance.onerror = () => {
+        playCloudTts(content, selectedLang);
+      };
+      synth.speak(utterance);
+    } else {
+      await playCloudTts(content, selectedLang);
+    }
   });
 
   pauseBtn.addEventListener("click", function () {
-    if (!synth.speaking) return;
+    if (currentAudio) {
+      if (currentAudio.paused) {
+        currentAudio.play();
+        setStatus("Speaking", "badge-success");
+      } else {
+        currentAudio.pause();
+        setStatus("Paused", "badge-warning");
+      }
+      return;
+    }
+    if (!synth || !synth.speaking) return;
     if (synth.paused) {
       synth.resume();
       setStatus("Speaking", "badge-success");
@@ -205,59 +409,72 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   stopBtn.addEventListener("click", function () {
-    synth.cancel();
+    stopAllAudio();
     setStatus("Stopped", "badge-muted");
   });
 
   clearBtn.addEventListener("click", function () {
-    synth.cancel();
+    stopAllAudio();
     textArea.value = "";
+    englishSourceText = "";
+    lastAutoText = "";
     setStatus("Ready", "badge-muted");
   });
+
+  async function loadScriptText(engText) {
+    stopAllAudio();
+    englishSourceText = engText;
+    lastAutoText = engText;
+    textArea.value = engText;
+    if (baseLang(languageSelect.value) !== "en") {
+      await translateToLanguage(languageSelect.value);
+    }
+  }
 
   document.getElementById("loadMedInfoBtn").addEventListener("click", function () {
     const idx = document.getElementById("selectMedicine").value;
     if (idx === "") return;
     const m = medicinesData[parseInt(idx, 10)];
-    textArea.value =
+    loadScriptText(
       `Medicine Information for ${m.generic_name}, brand reference ${m.brand_name}. ` +
       `Active ingredients: ${m.active_ingredients}. ` +
       `Strength and dosage form: ${m.strength}, ${m.dosage_form}. ` +
       `General educational uses: ${m.uses} ` +
       `Warnings and precautions: ${m.warnings} ` +
-      `Storage instructions: ${m.storage_instructions}`;
+      `Storage instructions: ${m.storage_instructions}`
+    );
   });
 
   document.getElementById("loadMedWarnBtn").addEventListener("click", function () {
     const idx = document.getElementById("selectMedicine").value;
     if (idx === "") return;
     const m = medicinesData[parseInt(idx, 10)];
-    textArea.value = `Safety Warnings for ${m.generic_name}: ${m.warnings}`;
+    loadScriptText(`Safety Warnings for ${m.generic_name}: ${m.warnings}`);
   });
 
   document.getElementById("loadExpiryBtn").addEventListener("click", function () {
     const idx = document.getElementById("selectSavedScan").value;
     if (idx === "") return;
     const s = scansData[parseInt(idx, 10)];
-    textArea.value =
+    loadScriptText(
       `Saved medicine record for ${s.medicine_name}. ` +
       `Batch number: ${s.batch_number || "not recorded"}. ` +
       `Expiry date: ${s.expiry_date || "not available"}. ` +
-      `Expiry status: ${s.expiry_info.status}. ${s.expiry_info.message}`;
+      `Expiry status: ${s.expiry_info.status}. ${s.expiry_info.message}`
+    );
   });
 
   document.getElementById("loadInteractionBtn").addEventListener("click", function () {
     const idx = document.getElementById("selectInteraction").value;
     if (idx === "") return;
     const inter = interactionsData[parseInt(idx, 10)];
-    textArea.value =
+    loadScriptText(
       `Verified Drug Interaction Alert between ${inter.medicine_a} and ${inter.medicine_b}. ` +
-      `Severity: ${inter.severity}. ${inter.explanation} Source: ${inter.source}`;
+      `Severity: ${inter.severity}. ${inter.explanation} Source: ${inter.source}`
+    );
   });
 
-  window.addEventListener("beforeunload", function () {
-    synth.cancel();
-  });
+  window.addEventListener("beforeunload", stopAllAudio);
 });
 </script>
 {% endblock %}

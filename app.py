@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, unquote, urlencode
 
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     jsonify,
@@ -39,7 +40,13 @@ from helpers import (
     is_valid_iso_date,
     is_valid_time_hm,
 )
-from ai_medicine_utils import analyze_with_gemini, lookup_medicine_summary
+from ai_medicine_utils import (
+    analyze_with_gemini,
+    lookup_medicine_summary,
+    normalize_lang_code,
+    synthesize_speech_audio,
+    translate_medicine_text,
+)
 from ocr_utils import (
     extract_medicine_details,
     find_tesseract_cmd,
@@ -1525,6 +1532,43 @@ def voice_assistant():
         interactions=[dict(i) for i in interactions],
         preset_text=preset_text,
     )
+
+
+@app.route("/voice-assistant/translate", methods=["POST"])
+@login_required
+def voice_assistant_translate():
+    """Translate loaded medicine information into the user's selected language."""
+    if not validate_csrf():
+        return jsonify({"ok": False, "error": "Invalid CSRF token."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get("text") or "").strip()
+    lang = normalize_lang_code(payload.get("lang") or "en")
+    if not text:
+        return jsonify({"ok": True, "translated_text": "", "lang": lang})
+
+    translated = translate_medicine_text(text, target_lang=lang)
+    return jsonify({"ok": True, "translated_text": translated, "lang": lang})
+
+
+@app.route("/voice-assistant/tts", methods=["POST"])
+@login_required
+def voice_assistant_tts():
+    """Return MP3 speech audio in the selected language when browser TTS lacks a voice."""
+    if not validate_csrf():
+        return jsonify({"ok": False, "error": "Invalid CSRF token."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get("text") or "").strip()
+    lang = normalize_lang_code(payload.get("lang") or "en")
+    if not text:
+        return jsonify({"ok": False, "error": "No text provided."}), 400
+
+    audio_bytes = synthesize_speech_audio(text, target_lang=lang)
+    if not audio_bytes:
+        return jsonify({"ok": False, "error": "Unable to synthesize speech audio."}), 502
+
+    return Response(audio_bytes, mimetype="audio/mpeg")
 
 
 # ---------------------------------------------------------------------------
