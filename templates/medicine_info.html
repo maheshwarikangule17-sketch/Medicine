@@ -39,7 +39,7 @@
 {% elif results %}
   <div style="display:flex;flex-direction:column;gap:18px;">
     {% for med in results %}
-      <article class="card">
+      <article class="card med-info-card">
         <div class="card-header" style="border-bottom:1px solid #e2e8f0;padding-bottom:14px;">
           <div>
             <h3 class="card-title" style="font-size:1.18rem;">{{ med.generic_name }}</h3>
@@ -48,6 +48,24 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="form-control med-translate-select" aria-label="Translate medicine information" style="width:auto;min-width:155px;padding:5px 10px;font-size:0.84rem;">
+              <option value="en">Language: English</option>
+              <option value="mr">Marathi (मराठी)</option>
+              <option value="hi">Hindi (हिंदी)</option>
+              <option value="gu">Gujarati (ગુજરાતી)</option>
+              <option value="ta">Tamil (தமிழ்)</option>
+              <option value="te">Telugu (తెలుగు)</option>
+              <option value="kn">Kannada (ಕನ್ನಡ)</option>
+              <option value="ml">Malayalam (മലയാളം)</option>
+              <option value="bn">Bengali (বাংলা)</option>
+              <option value="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+              <option value="ur">Urdu (اردو)</option>
+              <option value="es">Spanish (Español)</option>
+              <option value="fr">French (Français)</option>
+              <option value="de">German (Deutsch)</option>
+              <option value="ar">Arabic (العربية)</option>
+              <option value="ja">Japanese (日本語)</option>
+            </select>
             <span class="badge badge-success">Verified Dataset Entry</span>
             <a href="{{ url_for('voice_assistant', medicine_id=med.id) }}" class="btn btn-teal btn-sm">
               Read Aloud
@@ -73,17 +91,17 @@
         <div style="display:flex;flex-direction:column;gap:12px;">
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
             <strong style="color:#0f2942;display:block;margin-bottom:4px;">General Uses (Educational)</strong>
-            <p style="margin:0;color:#334155;font-size:0.92rem;">{{ med.uses }}</p>
+            <p class="med-uses-text" style="margin:0;color:#334155;font-size:0.92rem;">{{ med.uses }}</p>
           </div>
 
           <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;">
             <strong style="color:#92400e;display:block;margin-bottom:4px;">Warnings &amp; Precautions</strong>
-            <p style="margin:0;color:#78350f;font-size:0.92rem;">{{ med.warnings }}</p>
+            <p class="med-warnings-text" style="margin:0;color:#78350f;font-size:0.92rem;">{{ med.warnings }}</p>
           </div>
 
           <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:12px 14px;">
             <strong style="color:#0f766e;display:block;margin-bottom:4px;">Storage Instructions</strong>
-            <p style="margin:0;color:#115e59;font-size:0.92rem;">{{ med.storage_instructions }}</p>
+            <p class="med-storage-text" style="margin:0;color:#115e59;font-size:0.92rem;">{{ med.storage_instructions }}</p>
           </div>
         </div>
 
@@ -94,4 +112,81 @@
     {% endfor %}
   </div>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const csrfToken = "{{ csrf_token() }}";
+
+  async function translateChunk(text, lang) {
+    if (!text || lang === "en") return text;
+    try {
+      const resp = await fetch("/voice-assistant/translate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken,
+        },
+        body: JSON.stringify({ text: text, lang: lang }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.ok && data.translated && data.translated_text) {
+          return data.translated_text;
+        }
+      }
+    } catch (_e) {}
+
+    try {
+      const url =
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+        encodeURIComponent(lang) +
+        "&dt=t&q=" +
+        encodeURIComponent(text);
+      const r = await fetch(url);
+      if (r.ok) {
+        const j = await r.json();
+        if (Array.isArray(j) && Array.isArray(j[0])) {
+          const out = j[0].map(s => (Array.isArray(s) ? s[0] : "")).join("").trim();
+          if (out) return out;
+        }
+      }
+    } catch (_e2) {}
+    return text;
+  }
+
+  document.querySelectorAll(".med-info-card").forEach(function (card) {
+    const sel = card.querySelector(".med-translate-select");
+    const usesEl = card.querySelector(".med-uses-text");
+    const warnEl = card.querySelector(".med-warnings-text");
+    const storEl = card.querySelector(".med-storage-text");
+    if (!sel || !usesEl || !warnEl || !storEl) return;
+
+    const origUses = usesEl.textContent;
+    const origWarn = warnEl.textContent;
+    const origStor = storEl.textContent;
+
+    sel.addEventListener("change", async function () {
+      const lang = sel.value;
+      if (lang === "en") {
+        usesEl.textContent = origUses;
+        warnEl.textContent = origWarn;
+        storEl.textContent = origStor;
+        return;
+      }
+      sel.disabled = true;
+      const [uTr, wTr, sTr] = await Promise.all([
+        translateChunk(origUses, lang),
+        translateChunk(origWarn, lang),
+        translateChunk(origStor, lang),
+      ]);
+      usesEl.textContent = uTr;
+      warnEl.textContent = wTr;
+      storEl.textContent = sTr;
+      sel.disabled = false;
+    });
+  });
+});
+</script>
 {% endblock %}
