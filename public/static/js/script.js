@@ -25,6 +25,47 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
+  // Show/hide password eye toggle for all password fields
+  const eyeOpenSvg =
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"/>' +
+    '<circle cx="12" cy="12" r="3"/>' +
+    "</svg>";
+  const eyeOffSvg =
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/>' +
+    '<path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-2.16 3.19"/>' +
+    '<path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>' +
+    '<line x1="1" y1="1" x2="23" y2="23"/>' +
+    "</svg>";
+
+  document.querySelectorAll('input[type="password"]').forEach(function (input) {
+    if (!input.parentNode || input.parentNode.classList.contains("password-input-wrap")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "password-input-wrap";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "password-toggle-btn";
+    toggleBtn.setAttribute("aria-label", "Show password");
+    toggleBtn.setAttribute("aria-pressed", "false");
+    toggleBtn.title = "Show password";
+    toggleBtn.innerHTML = eyeOpenSvg;
+
+    toggleBtn.addEventListener("click", function () {
+      const showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      toggleBtn.innerHTML = showing ? eyeOpenSvg : eyeOffSvg;
+      toggleBtn.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+      toggleBtn.setAttribute("aria-pressed", showing ? "false" : "true");
+      toggleBtn.title = showing ? "Show password" : "Hide password";
+    });
+
+    wrap.appendChild(toggleBtn);
+  });
+
   // In-app reminder polling, loud alarm ringtone, voice announcement, and browser notifications
   let sharedAudioCtx = null;
   let sharedCompressor = null;
