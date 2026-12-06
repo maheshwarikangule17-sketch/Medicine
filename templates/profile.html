@@ -45,9 +45,16 @@
         <input type="text" id="full_name" name="full_name" class="form-control" value="{{ user.full_name }}" required minlength="2">
       </div>
 
-      <div class="form-group">
-        <label for="phone" class="form-label">Phone Number</label>
-        <input type="tel" id="phone" name="phone" class="form-control" value="{{ user.phone or '' }}" placeholder="Optional phone number">
+      <div class="grid-2" style="gap:12px;">
+        <div class="form-group">
+          <label for="age" class="form-label">Age</label>
+          <input type="number" id="age" name="age" class="form-control" value="{{ user.age if user.age is not none else '' }}" placeholder="e.g., 22" min="1" max="120">
+        </div>
+
+        <div class="form-group">
+          <label for="phone" class="form-label">Phone Number</label>
+          <input type="tel" id="phone" name="phone" class="form-control" value="{{ user.phone or '' }}" placeholder="Optional phone number">
+        </div>
       </div>
 
       <div class="form-group">

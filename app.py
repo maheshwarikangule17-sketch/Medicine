@@ -267,7 +267,7 @@ def register():
     if "user_id" in session:
         return redirect(url_for("dashboard"))
 
-    form_data = {"full_name": "", "email": "", "phone": ""}
+    form_data = {"full_name": "", "email": "", "phone": "", "age": ""}
 
     if request.method == "POST":
         if not validate_csrf():
@@ -277,14 +277,30 @@ def register():
         full_name = (request.form.get("full_name") or "").strip()
         email = (request.form.get("email") or "").strip().lower()
         phone = (request.form.get("phone") or "").strip()
+        age_raw = (request.form.get("age") or "").strip()
         password = request.form.get("password") or ""
         confirm_password = request.form.get("confirm_password") or ""
 
-        form_data = {"full_name": full_name, "email": email, "phone": phone}
+        form_data = {
+            "full_name": full_name,
+            "email": email,
+            "phone": phone,
+            "age": age_raw,
+        }
 
         if not full_name or len(full_name) < 2:
             flash("Please enter your full name (at least 2 characters).", "error")
             return render_template("register.html", form_data=form_data)
+
+        age_val = None
+        if age_raw:
+            try:
+                age_val = int(age_raw)
+                if age_val < 1 or age_val > 120:
+                    raise ValueError("Age out of range")
+            except ValueError:
+                flash("Please enter a valid age between 1 and 120.", "error")
+                return render_template("register.html", form_data=form_data)
 
         if not is_valid_email(email):
             flash("Please enter a valid email address.", "error")
@@ -313,10 +329,10 @@ def register():
             password_hash = generate_password_hash(password)
             conn.execute(
                 """
-                INSERT INTO users (full_name, email, password_hash, phone)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO users (full_name, email, password_hash, phone, age)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (full_name, email, password_hash, phone),
+                (full_name, email, password_hash, phone, age_val),
             )
             conn.commit()
             flash(
@@ -1336,7 +1352,7 @@ def profile():
     try:
         user = conn.execute(
             """
-            SELECT u.id, u.full_name, u.email, u.phone, u.emergency_contact, u.created_at,
+            SELECT u.id, u.full_name, u.email, u.phone, u.age, u.emergency_contact, u.created_at,
                    (SELECT COUNT(*) FROM medicine_scans s WHERE s.user_id = u.id) AS scans_count,
                    (SELECT COUNT(*) FROM medicine_reminders r WHERE r.user_id = u.id) AS reminders_count
             FROM users u
@@ -1372,21 +1388,32 @@ def profile_update():
 
     full_name = (request.form.get("full_name") or "").strip()
     phone = (request.form.get("phone") or "").strip()
+    age_raw = (request.form.get("age") or "").strip()
     emergency_contact = (request.form.get("emergency_contact") or "").strip()
 
     if not full_name or len(full_name) < 2:
         flash("Full name must be at least 2 characters.", "error")
         return redirect(url_for("profile"))
 
+    age_val = None
+    if age_raw:
+        try:
+            age_val = int(age_raw)
+            if age_val < 1 or age_val > 120:
+                raise ValueError("Age out of range")
+        except ValueError:
+            flash("Age must be a valid number between 1 and 120.", "error")
+            return redirect(url_for("profile"))
+
     conn = get_db_connection()
     try:
         conn.execute(
             """
             UPDATE users
-            SET full_name = ?, phone = ?, emergency_contact = ?
+            SET full_name = ?, phone = ?, age = ?, emergency_contact = ?
             WHERE id = ?
             """,
-            (full_name, phone, emergency_contact, session["user_id"]),
+            (full_name, phone, age_val, emergency_contact, session["user_id"]),
         )
         conn.commit()
     finally:
@@ -1930,7 +1957,7 @@ def admin_users():
             like_q = f"%{query}%"
             rows = conn.execute(
                 """
-                SELECT u.id, u.full_name, u.email, u.phone, u.created_at,
+                SELECT u.id, u.full_name, u.email, u.phone, u.age, u.created_at,
                        COALESCE(sc.scan_count, 0) AS scan_count,
                        COALESCE(rc.reminder_count, 0) AS reminder_count
                 FROM users u
@@ -1953,7 +1980,7 @@ def admin_users():
         else:
             rows = conn.execute(
                 """
-                SELECT u.id, u.full_name, u.email, u.phone, u.created_at,
+                SELECT u.id, u.full_name, u.email, u.phone, u.age, u.created_at,
                        COALESCE(sc.scan_count, 0) AS scan_count,
                        COALESCE(rc.reminder_count, 0) AS reminder_count
                 FROM users u

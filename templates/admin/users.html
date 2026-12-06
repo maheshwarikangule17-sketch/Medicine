@@ -31,6 +31,7 @@
           <tr>
             <th>ID</th>
             <th>Full Name</th>
+            <th>Age</th>
             <th>Email</th>
             <th>Phone</th>
             <th>Saved Records</th>
@@ -43,6 +44,7 @@
             <tr>
               <td>#{{ u.id }}</td>
               <td><strong>{{ u.full_name }}</strong></td>
+              <td>{{ u.age if u.age is not none else '—' }}</td>
               <td>{{ u.email }}</td>
               <td>{{ u.phone or '—' }}</td>
               <td><span class="badge badge-muted">{{ u.scan_count }}</span></td>

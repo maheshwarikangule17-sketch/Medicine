@@ -373,11 +373,25 @@ def init_db():
             email TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
             phone TEXT DEFAULT '',
+            age INTEGER DEFAULT NULL,
             emergency_contact TEXT DEFAULT '',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
         """
     )
+    if is_pg:
+        try:
+            cursor.execute("SAVEPOINT sp_users_age;")
+            cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS age INTEGER;")
+            cursor.execute("RELEASE SAVEPOINT sp_users_age;")
+        except Exception:
+            cursor.execute("ROLLBACK TO SAVEPOINT sp_users_age;")
+    else:
+        existing_cols = {
+            row[1] for row in cursor.execute("PRAGMA table_info(users);").fetchall()
+        }
+        if "age" not in existing_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN age INTEGER DEFAULT NULL;")
 
     # 1b. Admins table (separate administrator credentials)
     cursor.execute(
