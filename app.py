@@ -1,7 +1,6 @@
 import io
 import os
 import secrets
-import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
 from urllib.parse import parse_qsl, unquote, urlencode
@@ -20,9 +19,7 @@ from flask import (
     session,
     url_for,
 )
-from PIL import Image
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
 
 from database import (
     BASE_DIR,
@@ -33,7 +30,6 @@ from database import (
 )
 from helpers import (
     APP_DISCLAIMER,
-    allowed_file,
     calculate_expiry_status,
     find_verified_interaction,
     is_valid_email,
@@ -41,28 +37,12 @@ from helpers import (
     is_valid_time_hm,
 )
 from ai_medicine_utils import (
-    analyze_with_gemini,
-    lookup_medicine_summary,
     normalize_lang_code,
     synthesize_speech_audio,
     translate_medicine_text,
 )
-from ocr_utils import (
-    extract_medicine_details,
-    find_tesseract_cmd,
-    parse_ocr_fields,
-    preprocess_image_opencv,
-)
-from storage_utils import (
-    delete_scan_from_supabase,
-    download_scan_from_supabase,
-    is_supabase_storage_enabled,
-    upload_scan_to_supabase,
-)
 
 IS_VERCEL = bool(os.environ.get("VERCEL"))
-UPLOAD_FOLDER = "/tmp/smart_med_uploads" if IS_VERCEL else os.path.join(BASE_DIR, "uploads")
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 def _load_or_create_secret_key():
@@ -93,8 +73,6 @@ app = Flask(
     static_url_path="/static",
 )
 app.config["SECRET_KEY"] = _load_or_create_secret_key()
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
-app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -162,7 +140,6 @@ class VercelRewritePathMiddleware:
 
 app.wsgi_app = VercelRewritePathMiddleware(app.wsgi_app)
 
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 init_db()
 
 
@@ -189,7 +166,7 @@ def inject_globals():
     """Inject shared template variables across all pages."""
     return {
         "app_name": "Smart Medicine Safety & Information System",
-        "app_tagline": "Scan • Check • Stay Safe",
+        "app_tagline": "Check • Track • Stay Safe",
         "app_disclaimer": APP_DISCLAIMER,
         "csrf_token": generate_csrf_token,
         "current_user_name": session.get("user_name"),
@@ -243,8 +220,8 @@ def admin_required(view_func):
 
 @app.errorhandler(413)
 def file_too_large(_error):
-    flash("Uploaded file exceeds the maximum allowed size of 5 MB.", "error")
-    return redirect(url_for("scanner"))
+    flash("Request payload exceeds the maximum allowed size.", "error")
+    return redirect(url_for("dashboard"))
 
 
 @app.errorhandler(404)
@@ -422,10 +399,7 @@ def dashboard():
     try:
         scans = conn.execute(
             """
-            SELECT id, medicine_name, generic_name, batch_number, expiry_date,
-                   scan_date,
-                   CASE WHEN TRIM(COALESCE(image_filename, '')) <> '' THEN 1 ELSE 0 END AS has_image,
-                   CASE WHEN TRIM(COALESCE(raw_ocr_text, '')) <> '' THEN 1 ELSE 0 END AS has_ocr
+            SELECT id, medicine_name, generic_name, batch_number, expiry_date, scan_date
             FROM medicine_scans
             WHERE user_id = ?
             ORDER BY scan_date DESC, id DESC
@@ -449,7 +423,6 @@ def dashboard():
 
     active_reminders_count = upcoming_reminders[0]["pending_total"] if upcoming_reminders else 0
     total_saved = len(scans)
-    total_scans = sum(1 for row in scans if row["has_image"] or row["has_ocr"])
 
     expired_count = 0
     expiring_soon_count = 0
@@ -476,7 +449,6 @@ def dashboard():
 
     stats = {
         "total_saved": total_saved,
-        "total_scans": total_scans,
         "expired_count": expired_count,
         "expiring_soon_count": expiring_soon_count,
         "not_expired_count": not_expired_count,
@@ -491,402 +463,6 @@ def dashboard():
         recent_items=recent_items,
         upcoming_reminders=upcoming_reminders,
     )
-
-
-# ---------------------------------------------------------------------------
-# Medicine Scanner with OpenCV + Tesseract OCR
-# ---------------------------------------------------------------------------
-
-
-def _save_validated_image(file_storage):
-    """Validate uploaded image extension & readability, save with safe UUID name."""
-    if not file_storage or not file_storage.filename:
-        return None, "Please select or capture a medicine packaging image."
-
-    if not allowed_file(file_storage.filename):
-        return (
-            None,
-            "Unsupported file type. Allowed formats: PNG, JPG, JPEG, WEBP.",
-        )
-
-    safe_orig = secure_filename(file_storage.filename)
-    ext = safe_orig.rsplit(".", 1)[1].lower()
-    unique_name = f"scan_{session['user_id']}_{uuid.uuid4().hex[:12]}.{ext}"
-    save_path = os.path.join(app.config["UPLOAD_FOLDER"], unique_name)
-    file_storage.save(save_path)
-
-    # Verify the file is a genuine, non-corrupt image
-    try:
-        with Image.open(save_path) as img:
-            img.verify()
-    except Exception:
-        if os.path.exists(save_path):
-            os.remove(save_path)
-        return None, "The uploaded file is not a valid image."
-
-    if is_supabase_storage_enabled():
-        upload_scan_to_supabase(save_path, unique_name)
-
-    return unique_name, None
-
-
-@app.route("/scanner", methods=["GET", "POST"])
-@login_required
-def scanner():
-    tesseract_ready = bool(find_tesseract_cmd())
-    ocr_result = None
-    medicine_summary = None
-    uploaded_filename = ""
-    form_values = {
-        "medicine_name": "",
-        "generic_name": "",
-        "manufacturer": "",
-        "batch_number": "",
-        "manufacturing_date": "",
-        "expiry_date": "",
-        "raw_ocr_text": "",
-        "ocr_confidence_note": "",
-        "image_filename": "",
-        "notes": "",
-    }
-
-    if request.method == "POST":
-        if not validate_csrf():
-            flash("Security check failed. Please submit the form again.", "error")
-            return redirect(url_for("scanner"))
-
-        action = request.form.get("action") or "scan"
-
-        if action == "scan":
-            image_file = request.files.get("medicine_image")
-            saved_name, err = _save_validated_image(image_file)
-            if err:
-                flash(err, "error")
-                return render_template(
-                    "scanner.html",
-                    active_page="scanner",
-                    tesseract_ready=tesseract_ready,
-                    ocr_result=None,
-                    medicine_summary=None,
-                    uploaded_filename="",
-                    form_values=form_values,
-                )
-
-            uploaded_filename = saved_name
-            full_path = os.path.join(app.config["UPLOAD_FOLDER"], saved_name)
-            client_ocr_text = (request.form.get("client_ocr_text") or "").strip()
-
-            conn = get_db_connection()
-            try:
-                meds = [
-                    dict(r)
-                    for r in conn.execute(
-                        "SELECT brand_name, generic_name FROM medicines"
-                    ).fetchall()
-                ]
-
-                if tesseract_ready:
-                    ocr_result = extract_medicine_details(full_path, known_medicines=meds)
-                elif client_ocr_text:
-                    try:
-                        preprocess_image_opencv(full_path)
-                    except Exception:
-                        pass
-                    fields, notes = parse_ocr_fields(
-                        client_ocr_text, known_medicines=meds
-                    )
-                    ocr_result = {
-                        "ocr_available": True,
-                        "raw_text": client_ocr_text,
-                        "fields": fields,
-                        "notes": notes,
-                        "error": None,
-                    }
-                else:
-                    ocr_result = extract_medicine_details(full_path, known_medicines=meds)
-
-                fields = dict(ocr_result.get("fields") or {})
-                raw_ocr_text = (ocr_result.get("raw_text") or "").strip()
-                notes_list = list(ocr_result.get("notes") or [])
-
-                # Optional Gemini Vision analysis when GEMINI_API_KEY is configured
-                gemini_res = analyze_with_gemini(
-                    image_path=full_path,
-                    ocr_text=raw_ocr_text,
-                    medicine_name_hint=fields.get("medicine_name", ""),
-                )
-                if gemini_res:
-                    g_fields = gemini_res.get("fields") or {}
-                    for k in (
-                        "medicine_name",
-                        "generic_name",
-                        "manufacturer",
-                        "batch_number",
-                        "manufacturing_date",
-                        "expiry_date",
-                    ):
-                        if not fields.get(k) and g_fields.get(k):
-                            fields[k] = g_fields[k]
-                    if not raw_ocr_text and g_fields.get("visible_text"):
-                        raw_ocr_text = g_fields["visible_text"]
-                    ocr_result["ocr_available"] = True
-                    ocr_result["raw_text"] = raw_ocr_text
-                    if g_fields.get("medicine_name"):
-                        notes_list = [
-                            n
-                            for n in notes_list
-                            if "could not be verified automatically" not in n.lower()
-                        ]
-                        notes_list.insert(
-                            0,
-                            f"AI vision identified '{g_fields['medicine_name']}'—please confirm against the physical package.",
-                        )
-                    medicine_summary = gemini_res.get("summary")
-
-                if not medicine_summary:
-                    medicine_summary = lookup_medicine_summary(
-                        medicine_name=fields.get("medicine_name", ""),
-                        generic_name=fields.get("generic_name", ""),
-                        ocr_text=raw_ocr_text,
-                        conn=conn,
-                    )
-            finally:
-                conn.close()
-
-            if medicine_summary and not fields.get("generic_name"):
-                fields["generic_name"] = medicine_summary.get("active_ingredient", "")
-
-            notes_joined = " | ".join(notes_list)
-            ocr_result["notes"] = notes_list
-
-            form_values = {
-                "medicine_name": fields.get("medicine_name", ""),
-                "generic_name": fields.get("generic_name", ""),
-                "manufacturer": fields.get("manufacturer", ""),
-                "batch_number": fields.get("batch_number", ""),
-                "manufacturing_date": fields.get("manufacturing_date", ""),
-                "expiry_date": fields.get("expiry_date", ""),
-                "raw_ocr_text": raw_ocr_text,
-                "ocr_confidence_note": notes_joined,
-                "image_filename": saved_name,
-                "notes": "",
-            }
-
-            if medicine_summary:
-                flash(
-                    "Scan processed and concise medicine information loaded! Please verify all printed label details before saving.",
-                    "success",
-                )
-            elif not ocr_result["ocr_available"]:
-                flash(
-                    "Image saved. Enter the printed medicine name or details on the right and click 'Get Info' to load medicine summary.",
-                    "info",
-                )
-            elif not raw_ocr_text:
-                flash(
-                    "No readable text was extracted from this image angle. Enter the printed medicine name on the right and click 'Get Info'.",
-                    "warning",
-                )
-            else:
-                flash(
-                    "Text extracted! Please carefully review and correct any OCR mistakes before saving.",
-                    "success",
-                )
-
-        elif action == "save":
-            medicine_name = (request.form.get("medicine_name") or "").strip()
-            generic_name = (request.form.get("generic_name") or "").strip()
-            manufacturer = (request.form.get("manufacturer") or "").strip()
-            batch_number = (request.form.get("batch_number") or "").strip()
-            manufacturing_date = (request.form.get("manufacturing_date") or "").strip()
-            expiry_date = (request.form.get("expiry_date") or "").strip()
-            raw_ocr_text = (request.form.get("raw_ocr_text") or "").strip()
-            ocr_confidence_note = (
-                request.form.get("ocr_confidence_note") or ""
-            ).strip()
-            image_filename = (request.form.get("image_filename") or "").strip()
-            notes = (request.form.get("notes") or "").strip()
-
-            # Validate image_filename stays strictly a basename
-            if image_filename:
-                image_filename = os.path.basename(image_filename)
-
-            form_values = {
-                "medicine_name": medicine_name,
-                "generic_name": generic_name,
-                "manufacturer": manufacturer,
-                "batch_number": batch_number,
-                "manufacturing_date": manufacturing_date,
-                "expiry_date": expiry_date,
-                "raw_ocr_text": raw_ocr_text,
-                "ocr_confidence_note": ocr_confidence_note,
-                "image_filename": image_filename,
-                "notes": notes,
-            }
-            uploaded_filename = image_filename
-
-            if not medicine_name:
-                flash(
-                    "Medicine name is required before saving. Please verify and enter the name printed on the package.",
-                    "error",
-                )
-                return render_template(
-                    "scanner.html",
-                    active_page="scanner",
-                    tesseract_ready=tesseract_ready,
-                    ocr_result=ocr_result,
-                    medicine_summary=medicine_summary,
-                    uploaded_filename=uploaded_filename,
-                    form_values=form_values,
-                )
-
-            if manufacturing_date and not is_valid_iso_date(manufacturing_date):
-                flash(
-                    "Manufacturing date must be a valid date (YYYY-MM-DD) or left blank.",
-                    "error",
-                )
-                return render_template(
-                    "scanner.html",
-                    active_page="scanner",
-                    tesseract_ready=tesseract_ready,
-                    ocr_result=ocr_result,
-                    medicine_summary=medicine_summary,
-                    uploaded_filename=uploaded_filename,
-                    form_values=form_values,
-                )
-
-            if expiry_date and not is_valid_iso_date(expiry_date):
-                flash(
-                    "Expiry date must be a valid date (YYYY-MM-DD) or left blank.",
-                    "error",
-                )
-                return render_template(
-                    "scanner.html",
-                    active_page="scanner",
-                    tesseract_ready=tesseract_ready,
-                    ocr_result=ocr_result,
-                    medicine_summary=medicine_summary,
-                    uploaded_filename=uploaded_filename,
-                    form_values=form_values,
-                )
-
-            conn = get_db_connection()
-            try:
-                cursor = conn.execute(
-                    """
-                    INSERT INTO medicine_scans (
-                        user_id, medicine_name, generic_name, manufacturer,
-                        batch_number, manufacturing_date, expiry_date,
-                        raw_ocr_text, ocr_confidence_note, image_filename, notes
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        session["user_id"],
-                        medicine_name,
-                        generic_name,
-                        manufacturer,
-                        batch_number,
-                        manufacturing_date,
-                        expiry_date,
-                        raw_ocr_text,
-                        ocr_confidence_note,
-                        image_filename,
-                        notes,
-                    ),
-                )
-                conn.commit()
-                new_id = cursor.lastrowid
-            finally:
-                conn.close()
-
-            flash(
-                "Medicine scan record saved to your personal history.", "success"
-            )
-            return redirect(url_for("history_detail", scan_id=new_id))
-
-    return render_template(
-        "scanner.html",
-        active_page="scanner",
-        tesseract_ready=tesseract_ready,
-        ocr_result=ocr_result,
-        medicine_summary=medicine_summary,
-        uploaded_filename=uploaded_filename,
-        form_values=form_values,
-    )
-
-
-@app.route("/scanner/lookup-info", methods=["POST"])
-@login_required
-def scanner_lookup_info():
-    """Return concise verified/AI medicine summary for a scanned or typed medicine name."""
-    if not validate_csrf():
-        return jsonify({"found": False, "error": "Invalid CSRF token."}), 403
-
-    payload = request.get_json(silent=True) or {}
-    medicine_name = (payload.get("medicine_name") or request.form.get("medicine_name") or "").strip()
-    generic_name = (payload.get("generic_name") or request.form.get("generic_name") or "").strip()
-
-    if not medicine_name and not generic_name:
-        return jsonify({"found": False, "error": "Enter a medicine name first."}), 400
-
-    conn = get_db_connection()
-    try:
-        summary = lookup_medicine_summary(
-            medicine_name=medicine_name,
-            generic_name=generic_name,
-            conn=conn,
-        )
-    finally:
-        conn.close()
-
-    if not summary:
-        gemini_res = analyze_with_gemini(
-            medicine_name_hint=f"{medicine_name} {generic_name}".strip()
-        )
-        if gemini_res:
-            summary = gemini_res.get("summary")
-
-    if not summary:
-        return jsonify({"found": False, "summary": None})
-
-    return jsonify({"found": True, "summary": summary})
-
-
-@app.route("/uploads/<path:filename>")
-@login_required
-def uploaded_file(filename):
-    """Serve an uploaded scan image only to the user who owns that record."""
-    safe_name = os.path.basename(filename)
-    conn = get_db_connection()
-    try:
-        row = conn.execute(
-            "SELECT id FROM medicine_scans WHERE user_id = ? AND image_filename = ?",
-            (session["user_id"], safe_name),
-        ).fetchone()
-    finally:
-        conn.close()
-
-    # Also allow previewing a freshly scanned image during current session before saving
-    if not row:
-        # Check if file exists in uploads and belongs to this user's prefix scan_<user_id>_
-        expected_prefix = f"scan_{session['user_id']}_"
-        if not safe_name.startswith(expected_prefix):
-            abort(403)
-
-    local_path = os.path.join(app.config["UPLOAD_FOLDER"], safe_name)
-    if os.path.isfile(local_path):
-        return send_from_directory(app.config["UPLOAD_FOLDER"], safe_name)
-
-    if is_supabase_storage_enabled():
-        data, content_type = download_scan_from_supabase(safe_name)
-        if data is not None:
-            return send_file(
-                io.BytesIO(data),
-                mimetype=content_type or "image/jpeg",
-                download_name=safe_name,
-            )
-
-    abort(404)
 
 
 # ---------------------------------------------------------------------------
@@ -1111,20 +687,14 @@ def expiry_delete(record_id):
 
     conn = get_db_connection()
     try:
-        row = conn.execute(
-            "SELECT image_filename FROM medicine_scans WHERE id = ? AND user_id = ?",
-            (record_id, session["user_id"]),
-        ).fetchone()
-        if not row:
-            flash("Record not found or access denied.", "error")
-            return redirect(url_for("expiry_checker"))
-
-        conn.execute(
+        cursor = conn.execute(
             "DELETE FROM medicine_scans WHERE id = ? AND user_id = ?",
             (record_id, session["user_id"]),
         )
         conn.commit()
-        _cleanup_image_if_unused(conn, row["image_filename"])
+        if cursor.rowcount == 0:
+            flash("Record not found or access denied.", "error")
+            return redirect(url_for("expiry_checker"))
         flash("Medicine record deleted.", "success")
     finally:
         conn.close()
@@ -1584,25 +1154,6 @@ def voice_assistant_tts():
 # ---------------------------------------------------------------------------
 
 
-def _cleanup_image_if_unused(conn, filename):
-    """Remove uploaded image file if no remaining scan record references it."""
-    if not filename:
-        return
-    safe_name = os.path.basename(filename)
-    remaining = conn.execute(
-        "SELECT COUNT(*) FROM medicine_scans WHERE image_filename = ?", (safe_name,)
-    ).fetchone()[0]
-    if remaining == 0:
-        path = os.path.join(app.config["UPLOAD_FOLDER"], safe_name)
-        if os.path.isfile(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-        if is_supabase_storage_enabled():
-            delete_scan_from_supabase(safe_name)
-
-
 @app.route("/history")
 @login_required
 def history():
@@ -1757,20 +1308,14 @@ def history_delete(scan_id):
 
     conn = get_db_connection()
     try:
-        row = conn.execute(
-            "SELECT image_filename FROM medicine_scans WHERE id = ? AND user_id = ?",
-            (scan_id, session["user_id"]),
-        ).fetchone()
-        if not row:
-            flash("Record not found or access denied.", "error")
-            return redirect(url_for("history"))
-
-        conn.execute(
+        cursor = conn.execute(
             "DELETE FROM medicine_scans WHERE id = ? AND user_id = ?",
             (scan_id, session["user_id"]),
         )
         conn.commit()
-        _cleanup_image_if_unused(conn, row["image_filename"])
+        if cursor.rowcount == 0:
+            flash("Record not found or access denied.", "error")
+            return redirect(url_for("history"))
     finally:
         conn.close()
 

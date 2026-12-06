@@ -10,7 +10,7 @@
 <div class="page-header">
   <div>
     <h2>System Administration Overview</h2>
-    <p class="page-subtitle">Live database summary across verified medical datasets, registered user accounts, and system safety scans.</p>
+    <p class="page-subtitle">Live database summary across verified medical datasets, registered user accounts, and saved user medicine records.</p>
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;">
     <a href="{{ url_for('admin_medicines') }}" class="btn btn-teal">Manage Medicines</a>
@@ -32,11 +32,11 @@
     <span class="stat-value">{{ stats.total_interactions }}</span>
   </div>
   <div class="stat-card info">
-    <span class="stat-label">User Medicine Scans</span>
+    <span class="stat-label">User Saved Records</span>
     <span class="stat-value">{{ stats.total_scans }}</span>
   </div>
   <div class="stat-card danger">
-    <span class="stat-label">Expired Scans Flagged</span>
+    <span class="stat-label">Expired Records Flagged</span>
     <span class="stat-value">{{ stats.expired_count }}</span>
   </div>
 </section>
@@ -88,7 +88,7 @@
             <tr>
               <th>Name</th>
               <th>Email</th>
-              <th>Scans</th>
+              <th>Records</th>
               <th>Joined</th>
             </tr>
           </thead>
@@ -120,7 +120,7 @@
         <canvas id="adminExpiryChart" aria-label="System expiry status distribution"></canvas>
       </div>
     {% else %}
-      <p style="color:#64748b;margin:0 0 16px;">No user scan records yet. Distribution chart will appear once users save scans.</p>
+      <p style="color:#64748b;margin:0 0 16px;">No user medicine records yet. Distribution chart will appear once users add medicines.</p>
     {% endif %}
 
     <h4 style="margin:0 0 8px;font-size:0.9rem;color:#0f2942;">Latest Verified Medicine Entries</h4>

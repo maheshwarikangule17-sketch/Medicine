@@ -2,22 +2,12 @@ import os
 import re
 from datetime import date, datetime
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
-
 APP_DISCLAIMER = (
     "This application provides general medicine information for educational purposes only. "
     "It is not a substitute for professional medical advice, diagnosis or treatment. "
     "Always consult a qualified doctor or pharmacist before making decisions about medicines. "
     "Never change or stop prescribed medicines based only on this application."
 )
-
-
-def allowed_file(filename):
-    """Return True if filename has a permitted image extension."""
-    if not filename or "." not in filename:
-        return False
-    ext = filename.rsplit(".", 1)[1].lower()
-    return ext in ALLOWED_EXTENSIONS
 
 
 def is_valid_email(email):

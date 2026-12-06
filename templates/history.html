@@ -6,9 +6,9 @@
 <div class="page-header">
   <div>
     <h2>Personal Medicine History</h2>
-    <p class="page-subtitle">Search, inspect, edit, or delete your personal scanned and saved medicine records. Only you can access these records.</p>
+    <p class="page-subtitle">Search, inspect, edit, or delete your personal saved medicine records. Only you can access these records.</p>
   </div>
-  <a href="{{ url_for('scanner') }}" class="btn btn-teal">+ New Scan</a>
+  <a href="{{ url_for('expiry_checker') }}" class="btn btn-teal">+ Add Medicine</a>
 </div>
 
 <div class="card" style="margin-bottom:20px;">
@@ -31,7 +31,7 @@
         <thead>
           <tr>
             <th>Medicine Name</th>
-            <th>Scan Date</th>
+            <th>Saved Date</th>
             <th>Batch Number</th>
             <th>Expiry Date</th>
             <th>Status</th>
@@ -76,7 +76,7 @@
       {% if query %}
         No records matched "{{ query }}".
       {% else %}
-        Your medicine history is currently empty. Scan or add a medicine to begin tracking.
+        Your medicine history is currently empty. Add a medicine in the <a href="{{ url_for('expiry_checker') }}">Expiry Checker</a> to begin tracking.
       {% endif %}
     </p>
   {% endif %}

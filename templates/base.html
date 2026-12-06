@@ -27,10 +27,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
           Dashboard
         </a>
-        <a href="{{ url_for('scanner') }}" class="nav-link {% if active_page == 'scanner' %}active{% endif %}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
-          Medicine Scanner
-        </a>
         <a href="{{ url_for('medicine_info') }}" class="nav-link {% if active_page == 'medicine_info' %}active{% endif %}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 0 1-7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
           Medicine Information
@@ -93,7 +89,7 @@
         </div>
         <div class="topbar-right">
           <span class="topbar-pill">Educational Safety Reference</span>
-          <a href="{{ url_for('scanner') }}" class="btn btn-teal btn-sm">+ Scan Medicine</a>
+          <a href="{{ url_for('expiry_checker') }}" class="btn btn-teal btn-sm">+ Add Medicine</a>
         </div>
       </header>
 

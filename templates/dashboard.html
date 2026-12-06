@@ -12,7 +12,7 @@
     <h2>Welcome, {{ current_user_name }}</h2>
     <p class="page-subtitle">Here is your live medicine safety overview from your personal records.</p>
   </div>
-  <a href="{{ url_for('scanner') }}" class="btn btn-primary">Scan New Packaging</a>
+  <a href="{{ url_for('expiry_checker') }}" class="btn btn-primary">+ Add Medicine</a>
 </div>
 
 <section class="stats-grid" aria-label="Account Statistics">
@@ -21,8 +21,8 @@
     <span class="stat-value">{{ stats.total_saved }}</span>
   </div>
   <div class="stat-card teal">
-    <span class="stat-label">Total Medicine Scans</span>
-    <span class="stat-value">{{ stats.total_scans }}</span>
+    <span class="stat-label">Safe / Not Expired</span>
+    <span class="stat-value">{{ stats.not_expired_count }}</span>
   </div>
   <div class="stat-card danger">
     <span class="stat-label">Expired Medicines</span>
@@ -43,27 +43,19 @@
 </div>
 
 <section class="quick-grid" aria-label="Quick Access Cards">
-  <a href="{{ url_for('scanner') }}" class="quick-card">
-    <div class="quick-icon">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
-    </div>
-    <h3>1. Scan Medicine</h3>
-    <p>Upload or capture packaging images to extract label text and save details.</p>
-  </a>
-
   <a href="{{ url_for('medicine_info') }}" class="quick-card">
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.5 20.5 3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 0 1-7 7Z"/><path d="m8.5 8.5 7 7"/></svg>
     </div>
-    <h3>2. Medicine Information</h3>
-    <p>Search verified ingredients, general uses, warnings, and storage guidance.</p>
+    <h3>1. Medicine Information</h3>
+    <p>Search verified ingredients, general uses, warnings, and multilingual translations.</p>
   </a>
 
   <a href="{{ url_for('expiry_checker') }}" class="quick-card">
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
     </div>
-    <h3>3. Expiry Checker</h3>
+    <h3>2. Expiry Checker</h3>
     <p>Track expired medicines and items expiring within the next 30 days.</p>
   </a>
 
@@ -71,7 +63,7 @@
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
     </div>
-    <h3>4. Drug Interaction Checker</h3>
+    <h3>3. Drug Interaction Checker</h3>
     <p>Check two medicine names against the verified drug interaction dataset.</p>
   </a>
 
@@ -79,24 +71,24 @@
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
     </div>
-    <h3>5. Medicine Reminder</h3>
-    <p>Manage reminders based on instructions from your healthcare professional.</p>
+    <h3>4. Medicine Reminder</h3>
+    <p>Manage reminders and dose alarms based on your doctor's instructions.</p>
   </a>
 
   <a href="{{ url_for('voice_assistant') }}" class="quick-card">
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
     </div>
-    <h3>6. Voice Assistant</h3>
-    <p>Listen to medicine information, warnings, and expiry alerts read aloud.</p>
+    <h3>5. Voice Assistant</h3>
+    <p>Translate and listen to medicine information, warnings, and expiry alerts aloud.</p>
   </a>
 
   <a href="{{ url_for('history') }}" class="quick-card">
     <div class="quick-icon">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
     </div>
-    <h3>7. My Medicine History</h3>
-    <p>Search, inspect, edit, or delete your personal scanned medicine records.</p>
+    <h3>6. My Medicine History</h3>
+    <p>Search, inspect, edit, or delete your personal saved medicine records.</p>
   </a>
 </section>
 
@@ -135,7 +127,7 @@
         </table>
       </div>
     {% else %}
-      <p style="color:#64748b;margin:0;">No medicines saved yet. Use the <a href="{{ url_for('scanner') }}">Medicine Scanner</a> or <a href="{{ url_for('expiry_checker') }}">Expiry Checker</a> to add your first record.</p>
+      <p style="color:#64748b;margin:0;">No medicines saved yet. Use the <a href="{{ url_for('expiry_checker') }}">Expiry Checker</a> to add your first record.</p>
     {% endif %}
   </div>
 
